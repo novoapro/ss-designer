@@ -1,0 +1,195 @@
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointer, type ReactNode } from 'react'
+import type { Fixture, Project } from '../api'
+import { directionText, headSetup, motorSigns } from '../../../../packages/model/src/direction.ts'
+import { BulkBar, copyNames, useSelection } from '../bulk'
+import { Dialog } from '../dialog'
+import { fill, fixtureLabel, Icon, mayLose, Num, Page, useUnsaved, type Openable, type Save, type ScreenProps } from '../ui'
+import { FixtureWidget, headPose, TopView } from '../widgets'
+
+type Position = Project['venue']['positions'][number]
+type Cue = Project['venue']['attributeCues'][number]
+const BEAM = '#F2D59B'
+type Kind = 'positions' | 'attributeCues'
+
+const usesOf = (p: Project, id: string) => [
+  ...p.autoloops.filter((l) => l.main.positions?.some((q) => q.position === id) || l.main.cues?.some((q) => q.cue === id)).map((l) => ({ ...l, tab: 'autoloops' })),
+  ...p.staticLooks.filter((l) => l.fixtures.some((f) => f.position === id)).map((l) => ({ ...l, tab: 'looks' })),
+]
+/** The part of a position or cue that is about the lights of the venue on the screen. */
+const here = <T extends { fixture: string }>(p: Project, list: T[]) => list.filter((x) => p.venue.fixtures.some((f) => f.id === x.fixture))
+const summary = (p: Project, c: Cue) => [...new Set(here(p, c.settings).map((s) => `${s.attribute} ${s.value}`))].join(', ')
+const fresh = (name: string, taken: string[]) => { let out = name; for (let n = 2; taken.includes(out); n++) out = `${name} ${n}`; return out }
+
+/** The Positions and Attribute cues screens: the same frame around a different list and panel. */
+export function Cues({ project, whole, save, open, setOpen, tab }: ScreenProps & Openable & { tab: Kind }) {
+  const { positions, attributeCues } = project.venue
+  const cue = tab === 'attributeCues' ? attributeCues.find((c) => c.id === open) : undefined, position = tab === 'positions' ? positions.find((p) => p.id === open) : undefined
+  const [find, setFind] = useState('')
+  const [draft, setDraft] = useState<{ id: string; aim: Position['aim'] }>()
+  const hit = (name: string, note = '') => `${name} ${note}`.toLowerCase().includes(find.toLowerCase())
+  const uses = useMemo(() => new Map([...positions, ...attributeCues].map((x) => [x.id, usesOf(whole, x.id).length])), [whole, positions, attributeCues])
+
+  const add = async (from?: Position | Cue) => {
+    if (!await mayLose()) return
+    const list = tab === 'positions' ? positions : attributeCues, name = fresh(from ? `${from.name.slice(0, 55)} copy` : tab === 'positions' ? 'New position' : 'New cue', list.map((x) => x.name))
+    const aim = (from as Position | undefined)?.aim ?? project.venue.fixtures.filter((f) => f.capabilities.position).map((f) => positions[0]?.aim.find((a) => a.fixture === f.id) ?? { fixture: f.id, pan: 50, tilt: 50 })
+    const next = await save(tab === 'positions' ? { positions: [{ name, aim }] } : { attributeCues: [{ name, settings: (from as Cue | undefined)?.settings ?? [] }] })
+    const made = next && next.project.venue[tab].find((x) => x.name === name)
+    if (made) setOpen(made.id)
+  }
+
+  const groups = new Map<string, Cue[]>()
+  for (const c of attributeCues) if (hit(c.name, project.notes.attributeCues[c.id])) { const g = / - /.test(c.name) ? c.name.split(' - ')[0]!.trim() : 'Other'; groups.set(g, [...(groups.get(g) ?? []), c]) }
+  const count = (id: string) => { const n = uses.get(id) ?? 0; return <small className="uses">{n ? `Used ${n}×` : 'Unused'}</small> }
+  const list: (Position | Cue)[] = tab === 'positions' ? positions : attributeCues, notes = project.notes[tab]
+  const visible = tab === 'positions' ? positions.filter((p) => hit(p.name, notes[p.id])).map((p) => p.id) : [...groups.values()].flat().map((c) => c.id)
+  const sel = useSelection(tab === 'positions' ? positions.map((p) => p.id) : attributeCues.map((c) => c.id), visible)
+  const usedBy = new Set(sel.ids.flatMap((id) => usesOf(whole, id).map((u) => u.id))).size
+  const duplicateAll = () => {
+    const from = list.filter((x) => sel.has(x.id)), names = copyNames(from.map((x) => x.name), list.map((x) => x.name))
+    const copies = from.map(({ id, ...x }, i) => ({ ...x, name: names[i]!, ...(notes[id] ? { note: notes[id] } : {}) }))
+    return save({ [tab]: copies }, { quiet: true })
+  }
+  const unused = visible.filter((id) => !uses.get(id))
+  const search = <input type="search" placeholder="Find by name or note" aria-label="Find by name or note" value={find} onChange={(e) => setFind(e.target.value)} />
+  return (
+    <Page title={tab === 'positions' ? 'Positions' : 'Attribute cues'} note={tab === 'positions' ? `${positions.length} places for the moving heads to point` : `${attributeCues.length} saved settings, such as gobos, patterns and smoke`} bulk={sel.active && <BulkBar sel={sel} what={tab === 'positions' ? 'position' : 'cue'} items={list} save={save} search={search} duplicate={duplicateAll} uses={usedBy} />}
+      actions={<>{search}{unused.length > 0 && <button onClick={() => sel.set(unused, true)}>Select {unused.length} unused</button>}<button className="primary" onClick={() => void add()}><Icon name="plus" />{tab === 'positions' ? 'New position' : 'New cue'}</button></>}
+      side={position ? <PositionPanel key={position.id} onDraft={setDraft} whole={whole} project={project} save={save} position={position} close={() => setOpen()} copy={() => void add(position)} />
+        : cue ? <CuePanel key={cue.id} whole={whole} project={project} save={save} cue={cue} close={() => setOpen()} copy={() => void add(cue)} />
+          : <p className="hint">{tab === 'positions' ? 'Choose a position to change where the heads point, or to describe what it looks like.' : 'Choose a cue to change what it sets, or to describe what it looks like.'} Descriptions help an agent pick the right one.</p>}>
+      {!list.length && <p className="muted">{tab === 'positions' ? 'There are no positions. Create one to aim the moving heads.' : 'There are no attribute cues. Create one to use gobos, patterns or smoke.'}</p>}
+      {tab === 'positions' ? <div className="tiles">{positions.filter((p) => hit(p.name, project.notes.positions[p.id])).map((p) => (
+        <div key={p.id} data-flip={p.id} className={`pickable ${sel.has(p.id) ? 'picked' : ''}`}>{sel.box(p.id, p.name)}<button className="tile" aria-pressed={open === p.id} onClick={(e) => sel.press(e, p.id, () => setOpen(p.id))}>
+          <span className="heads">{(draft?.id === p.id ? draft.aim : here(project, p.aim)).map((a) => <FixtureWidget key={a.fixture} type="moving-head" glow={{ level: 80, colour: BEAM, pose: headPose(project, a.fixture, a) }} />)}</span>
+          <b>{p.name}</b><span className="note">{project.notes.positions[p.id] ?? 'No description'}</span>{count(p.id)}
+        </button></div>
+      ))}</div> : [...groups].map(([name, list]) => (
+        <section key={name} className="rows" aria-label={name}><h2>{sel.group(list.map((c) => c.id), name)}{name}</h2>{list.map((c) => (
+          <div key={c.id} data-flip={c.id} className={`pickable ${sel.has(c.id) ? 'picked' : ''}`}>{sel.box(c.id, c.name)}<button className="line" aria-pressed={open === c.id} onClick={(e) => sel.press(e, c.id, () => setOpen(c.id))}><b>{c.name.includes(' - ') ? c.name.split(' - ').slice(1).join(' - ').trim() : c.name}</b><span className="note">{project.notes.attributeCues[c.id] ?? ''}</span><code>{summary(project, c) || (c.settings.length ? 'Sets nothing in this venue' : 'Sets nothing')}</code>{count(c.id)}</button></div>
+        ))}</section>
+      ))}
+    </Page>
+  )
+}
+
+/** Shared frame: name, description, uses, copy, delete with replacement, save. */
+function Panel({ project, whole, save, kind, item, name, note, setName, setNote, dirty, onSave, close, copy, children }: {
+  project: Project; whole: Project; save: Save; kind: Kind; item: Position | Cue; name: string; note: string; setName: (v: string) => void; setNote: (v: string) => void
+  dirty: boolean; onSave: () => void; close: () => void; copy: () => void; children: ReactNode
+}) {
+  const uses = usesOf(whole, item.id), what = kind === 'positions' ? 'position' : 'cue', [removing, setRemoving] = useState(false), [to, setTo] = useState('')
+  useUnsaved(dirty)
+  const remove = async () => { setRemoving(false); if (await save({ ...(uses.length ? { replace: { [item.id]: to || null } } : {}), delete: [item.id] })) close() }
+  return (
+    <section className="panel" aria-label={item.name}>
+      <header><h2>{kind === 'positions' ? 'Position' : 'Attribute cue'}</h2><div className="row"><button className="icon-button" aria-label={`Duplicate ${what}`} title={dirty ? 'Save first' : 'Duplicate'} disabled={dirty} onClick={copy}><Icon name="copy" /></button><button className="icon-button danger" aria-label={`Delete ${what}`} title="Delete" onClick={() => setRemoving(true)}><Icon name="trash" /></button><button className="icon-button" aria-label="Close" onClick={close}><Icon name="close" /></button></div></header>
+      {removing && <Dialog title={`Delete ${item.name}?`} danger onCancel={() => setRemoving(false)} onSubmit={() => void remove()} actions={<button className="danger">{uses.length && to ? 'Replace and delete' : 'Delete'}</button>}>
+        {uses.length > 0 ? <><p>It is used in {uses.length} loop{uses.length > 1 ? 's' : ''} or look{uses.length > 1 ? 's' : ''}.</p><label className="field"><span>Replace with</span><select value={to} onChange={(e) => setTo(e.target.value)}><option value="">Nothing, remove those events</option>{project.venue[kind].filter((x) => x.id !== item.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label></> : <p>Nothing uses this {what}. You can undo it.</p>}
+      </Dialog>}
+      <label className="field"><span>Name</span><input value={name} maxLength={64} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="field"><span>Description</span><textarea rows={3} value={note} placeholder={kind === 'positions' ? 'Both beams cross over the dance floor. Good for a chorus.' : 'Star shapes on the ceiling. Good for slow songs.'} onChange={(e) => setNote(e.target.value)} /><small>What it looks like and when to use it. Agents read this; SoundSwitch does not.</small></label>
+      {children}
+      {uses.length > 0 && <details><summary>Used in {uses.length} loop{uses.length > 1 ? 's' : ''} or look{uses.length > 1 ? 's' : ''}</summary><ul className="links">{uses.map((u) => <li key={u.id}><a href={`${location.hash.split('/')[0]}/${u.tab}/${u.id}`}>{u.name}</a></li>)}</ul></details>}
+      <footer><button className="primary" disabled={!dirty || !name.trim()} onClick={onSave}>Save {what}</button>{dirty && uses.length > 0 && <small>Changes every loop and look that uses it.</small>}</footer>
+    </section>
+  )
+}
+interface PanelProps { project: Project; whole: Project; save: Save; close: () => void; copy: () => void }
+
+function PositionPanel({ project, whole, save, position, close, copy, onDraft }: PanelProps & { position: Position; onDraft: (d?: { id: string; aim: Position['aim'] }) => void }) {
+  const old = project.notes.positions[position.id] ?? ''
+  const [name, setName] = useState(position.name), [note, setNote] = useState(old), [aim, setAim] = useState(() => here(project, position.aim)), [together, setTogether] = useState(false)
+  const heads = project.venue.fixtures.filter((f) => f.capabilities.position)
+  const moved = aim.filter((a) => !position.aim.includes(a))
+  const pad = useRef<HTMLDivElement>(null)
+  useEffect(() => { onDraft({ id: position.id, aim }); return () => onDraft() }, [aim, onDraft, position.id])
+  // The pad is laid out as seen from the room: dragging right or up moves the beam right or up, however the head is mounted.
+  const signs = new Map(project.venue.fixtures.map((f) => [f.id, motorSigns(headSetup(project.venue, project.notes, f.id), project.venue, f.id)]))
+  const flip = (v: number, sign: 1 | -1) => (sign === 1 ? v : 100 - v)
+  const spot = (a: Position['aim'][number]) => ({ x: flip(a.pan, signs.get(a.fixture)!.pan), y: flip(a.tilt, signs.get(a.fixture)!.tilt) })
+  // Venues use a small part of the full range, so the pad shows that part unless asked for everything.
+  const [full, setFull] = useState(false)
+  const span = (get: (a: Position['aim'][number]) => number): [number, number] => {
+    if (full) return [0, 100]
+    const used = [...project.venue.positions.flatMap((p) => here(project, p.aim)), ...aim].map(get), lo = Math.min(...used), hi = Math.max(...used), room = Math.max(6, (hi - lo) * 0.25)
+    return [Math.max(0, Math.min(lo - room, ...aim.map(get))), Math.min(100, Math.max(hi + room, ...aim.map(get)))]
+  }
+  const [x0, x1] = span((a) => spot(a).x), [y0, y1] = span((a) => spot(a).y)
+  const at = (a: Position['aim'][number]) => { const s = spot(a); return { left: `${((s.x - x0) / (x1 - x0)) * 100}%`, bottom: `${((s.y - y0) / (y1 - y0)) * 100}%` } }
+  const round = (v: number) => Math.round(v * 100) / 100
+  const shift = (from: Position['aim'], id: string, dx: number, dy: number, box = [0, 100, 0, 100]) => setAim(from.map((a) => {
+    if (a.fixture !== id && !together) return a
+    const s = spot(a), sign = signs.get(a.fixture)!, x = Math.min(box[1]!, Math.max(box[0]!, s.x + dx)), y = Math.min(box[3]!, Math.max(box[2]!, s.y + dy))
+    return { ...a, pan: dx ? round(flip(x, sign.pan)) : a.pan, tilt: dy ? round(flip(y, sign.tilt)) : a.tilt }
+  }))
+  const drag = (e: RPointer<HTMLButtonElement>, id: string) => {
+    const r = pad.current!.getBoundingClientRect(), x = e.clientX, y = e.clientY, from = aim, dot = e.currentTarget
+    dot.setPointerCapture(e.pointerId)
+    const move = (m: PointerEvent) => shift(from, id, ((m.clientX - x) / r.width) * (x1 - x0), ((y - m.clientY) / r.height) * (y1 - y0), [x0, x1, y0, y1])
+    const up = () => { dot.removeEventListener('pointermove', move); dot.removeEventListener('pointerup', up); dot.removeEventListener('pointercancel', up) }
+    dot.addEventListener('pointermove', move); dot.addEventListener('pointerup', up); dot.addEventListener('pointercancel', up)
+  }
+  const nudge = (e: KeyboardEvent, id: string) => {
+    const s = e.shiftKey ? 5 : 0.5, d = ({ ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] } as Record<string, [number, number]>)[e.key]
+    if (d) { e.preventDefault(); shift(aim, id, ...d) }
+  }
+  /** Heads aimed at the same spot are drawn side by side, so each can still be grabbed. */
+  const beside = (a: Position['aim'][number], i: number) => { const near = aim.filter((b) => Math.abs(spot(a).x - spot(b).x) < (x1 - x0) * 0.07 && Math.abs(spot(a).y - spot(b).y) < (y1 - y0) * 0.09); return near.length > 1 ? (near.indexOf(aim[i]!) - (near.length - 1) / 2) * 25 : 0 }
+  const title = (id: string) => { const f = project.venue.fixtures.find((x) => x.id === id)!; return `${fixtureLabel(f, project.notes)}, DMX ${f.dmx.start}` }
+  return (
+    <Panel {...{ project, whole, save, close, copy, name, note, setName, setNote }} kind="positions" item={position} dirty={moved.length > 0 || name !== position.name || note !== old}
+      onSave={() => void save({ positions: [{ id: position.id, name: name.trim(), ...(moved.length ? { aim: moved } : {}), ...(note !== old ? { note } : {}) }] })}>
+      <h3>Where the heads point</h3>
+      {!aim.length ? <><p className="muted">{heads.length ? 'This position is not set for the heads of this venue, so they stay where they are when it is used.' : 'This venue has no moving heads.'}</p>{heads.length > 0 && <button onClick={() => setAim(heads.map((f) => ({ fixture: f.id, pan: headSetup(project.venue, project.notes, f.id).frontPan, tilt: 75 })))}>Set it for this venue</button>}</> : <>
+      <div className="aims">{aim.map((a, i) => { const pose = headPose(project, a.fixture, a)!; return <figure key={a.fixture}><b>{i + 1}</b><div className="showcase"><FixtureWidget type="moving-head" glow={{ level: 90, colour: BEAM, pose }} /><TopView pose={pose} colour={BEAM} /></div><figcaption>{directionText(pose)}</figcaption></figure> })}</div>
+      <p className="muted">Large: seen from the room. Small: seen from above, with the room at the bottom.</p>
+      <div className="field">
+        <div className="pad" ref={pad}>
+          {project.venue.positions.filter((p) => p.id !== position.id).flatMap((p) => here(project, p.aim).map((a) => <i key={p.id + a.fixture} title={p.name} style={at(a)} />))}
+          {aim.map((a, i) => <button key={a.fixture} style={{ ...at(a), translate: `${beside(a, i)}px` }} aria-label={`Head ${i + 1}, ${title(a.fixture)}: pan ${a.pan}%, tilt ${a.tilt}%`} title={title(a.fixture)} onPointerDown={(e) => drag(e, a.fixture)} onKeyDown={(e) => nudge(e, a.fixture)}>{i + 1}</button>)}
+          {y0 < 50 && y1 > 50 && <hr style={{ bottom: `${((50 - y0) / (y1 - y0)) * 100}%` }} title="Past this line the beam swings over to the other side" />}
+          <small className="x">Right</small><small className="y">Higher</small>
+        </div>
+        <small>Small dots are your other positions. Drag, or use the arrow keys.{y0 < 50 && y1 > 50 && ' Past the dashed line the beam swings over to the other side.'}</small>
+      </div>
+      <label className="check"><input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} />Show the full range of movement</label>
+      {aim.length > 1 && <label className="check"><input type="checkbox" checked={together} onChange={(e) => setTogether(e.target.checked)} />Move all heads together</label>}
+      {aim.map((a, i) => <div className="head" key={a.fixture}><b>{i + 1}</b><span>{title(a.fixture)}</span><Num label={`Head ${i + 1} pan`} value={a.pan} min={0} max={100} step={0.5} onChange={(pan) => setAim(aim.map((x) => (x.fixture === a.fixture ? { ...x, pan } : x)))} /><Num label={`Head ${i + 1} tilt`} value={a.tilt} min={0} max={100} step={0.5} onChange={(tilt) => setAim(aim.map((x) => (x.fixture === a.fixture ? { ...x, tilt } : x)))} /></div>)}
+      </>}
+      <p className="muted">The picture is worked out from how each head is mounted. Set that on the <a href={`${location.hash.split('/')[0]}/venue`}>Venue page</a>, and check the result on the real lights.</p>
+    </Panel>
+  )
+}
+
+function CuePanel({ project, whole, save, cue, close, copy }: PanelProps & { cue: Cue }) {
+  const old = project.notes.attributeCues[cue.id] ?? ''
+  const [name, setName] = useState(cue.name), [note, setNote] = useState(old), [settings, setSettings] = useState(cue.settings)
+  const able = project.venue.fixtures.filter((f) => f.attributes.length)
+  const same = (a: Fixture, b: Fixture) => { const of = (f: Fixture) => settings.filter((s) => s.fixture === f.id).map((s) => `${s.attribute}=${s.value}`).sort().join(); return of(a) === of(b) }
+  // Matching fixtures that are set alike are edited as one; that is how cues are nearly always made.
+  const [apart, setApart] = useState<string[]>(() => [...new Set(able.map((f) => f.profile))].filter((p) => { const g = able.filter((f) => f.profile === p); return g.some((f) => !same(f, g[0]!)) }))
+  const units = [...new Set(able.map((f) => f.profile))].flatMap((p) => { const g = able.filter((f) => f.profile === p); return apart.includes(p) ? g.map((f) => [f]) : [g] })
+  const put = (unit: Fixture[], attribute: string, value: number | undefined) => setSettings([...settings.filter((s) => !(s.attribute === attribute && unit.some((f) => f.id === s.fixture))), ...(value === undefined ? [] : unit.map((f) => ({ fixture: f.id, attribute, value })))])
+  const key = (f: Fixture) => `${f.id}`, order = (l: Cue['settings']) => l.map((s) => `${s.fixture} ${s.attribute} ${s.value}`).sort().join('|')
+  const edited = order(settings) !== order(cue.settings), active = (u: Fixture[]) => settings.some((s) => s.fixture === u[0]!.id)
+  const label = (u: Fixture[]) => fixtureLabel(u[0]!, project.notes) + (u.length > 1 ? ` ×${u.length}` : ` (DMX ${u[0]!.dmx.start})`)
+  const free = (u: Fixture[]) => u[0]!.attributes.filter((a) => !settings.some((s) => s.fixture === u[0]!.id && s.attribute === a.name))
+  return (
+    <Panel {...{ project, whole, save, close, copy, name, note, setName, setNote }} kind="attributeCues" item={cue} dirty={edited || name !== cue.name || note !== old}
+      onSave={() => void save({ attributeCues: [{ id: cue.id, name: name.trim(), ...(edited ? { settings } : {}), ...(note !== old ? { note } : {}) }] })}>
+      <h3>What it sets</h3>
+      {units.filter(active).map((u) => (
+        <fieldset key={key(u[0]!)}><legend>{label(u)}{able.filter((f) => f.profile === u[0]!.profile).length > 1 && <button className="plain link" onClick={() => setApart(apart.includes(u[0]!.profile) ? apart.filter((p) => p !== u[0]!.profile) : [...apart, u[0]!.profile])}>{apart.includes(u[0]!.profile) ? 'Edit as one' : 'Edit separately'}</button>}</legend>
+          {settings.filter((s) => s.fixture === u[0]!.id).sort((a, b) => a.attribute.localeCompare(b.attribute)).map((s) => {
+            const seen = project.venue.attributeCues.filter((c) => c.id !== cue.id).flatMap((c) => c.settings.filter((x) => x.fixture === s.fixture && x.attribute === s.attribute && x.value === s.value).map(() => c.name))
+            return <div className="setting" key={s.attribute}><span title={s.attribute}>{s.attribute}</span><input type="range" aria-label={`${label(u)} ${s.attribute} slider`} min={0} max={255} value={s.value} style={fill(s.value, 255)} onChange={(e) => put(u, s.attribute, e.target.valueAsNumber)} /><Num label={`${label(u)} ${s.attribute}`} value={s.value} min={0} max={255} onChange={(v) => put(u, s.attribute, Math.round(v))} /><button className="icon-button" aria-label={`Remove ${s.attribute}`} onClick={() => put(u, s.attribute, undefined)}><Icon name="close" /></button>{seen.length > 0 && <small>Same value as {seen.slice(0, 2).join(', ')}{seen.length > 2 && ` and ${seen.length - 2} more`}</small>}</div>
+          })}
+          {free(u).length > 0 && <select aria-label={`Add to ${label(u)}`} value="" onChange={(e) => put(u, e.target.value, 0)}><option value="" disabled>Add an attribute</option>{free(u).map((a) => <option key={a.name}>{a.name}</option>)}</select>}
+        </fieldset>
+      ))}
+      {units.some((u) => !active(u)) && <select aria-label="Add a fixture" value="" onChange={(e) => { const u = units.find((x) => key(x[0]!) === e.target.value)!; put(u, u[0]!.attributes[0]!.name, 0) }}><option value="" disabled>Add a fixture</option>{units.filter((u) => !active(u)).map((u) => <option key={key(u[0]!)} value={key(u[0]!)}>{label(u)}</option>)}</select>}
+      <p className="muted">Values are raw DMX, 0 to 255. The fixture's manual says what each number does.</p>
+    </Panel>
+  )
+}

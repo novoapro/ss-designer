@@ -1,0 +1,135 @@
+---
+name: soundswitch-project
+description: Read and change a light show project (autoloops, static looks, positions, attribute cues, banks) in its readable JSON form with the ssd command. Use whenever a task involves inspecting, creating, editing, renaming, moving or deleting autoloops, static looks, positions or attribute cues, or setting button colours or button modes (toggle or press) of loops and looks.
+---
+
+# Working on a light show project
+
+The project is a set of readable JSON files with a schema. `ssd` shows them, checks every change against the schema and the fixtures, and saves it. Those files are all you work with: the schema says what can be written, and `ssd describe` says what this project has. Change them only through `ssd`, never by hand.
+
+**What `ssd` shows is the whole project.** Work from that, the user's request, and what you research about the listed fixtures. If something is not in `ssd describe`, it does not exist: create it if it is a cue or position, and do not go looking for an old one. Of the other folders here, open only `manuals/`, for the files `describe` names, and `.claude/`, for these instructions. The rest belongs to the app, and so does everything outside this folder.
+
+To design something new or restyle it, also load the `light-designer` skill (`../light-designer/SKILL.md`).
+
+Run it as `./ssd` in the project folder. `./ssd --help` lists every command. Follow the project's `CLAUDE.md` and `.claude/rules/`, which say what may be changed.
+
+## Steps
+
+1. `ssd describe`: fixtures and what each can do, positions, attribute cues, banks, free slots and the user's notes. Always start here. If there is no `./ssd` where you are, ask the user to open the project in the app and start you with the command shown there under Work with Claude.
+2. `ssd list [text]` and `ssd show <id>`: read what exists. If there are loops, look at one before writing your first.
+3. `ssd begin "<the user's request>"`: starts a change set. Once per request.
+4. Write a changes file in a temporary folder and run `ssd apply <file>`. It is all or nothing. On `ERROR`, fix what it names and apply again; `allowed:` lists valid values. Read every `WARNING` and fix it unless it is intended.
+5. `ssd sheet <loop id>` shows what every fixture does in each bar, venue by venue. Read it for every loop you made or changed.
+6. `ssd diff`: it names the beats that changed; confirm that only what was asked for changed. `ssd undo` reverts the whole change set.
+7. Tell the user what changed, in plain words. Your work ends with the project saved here. Getting it into SoundSwitch is the user's step, with Export in the app: do not do it, check it or plan around it. If they ask you to, point them there.
+
+## Changes file
+
+Every key is optional. `ssd schema changes` prints the full schema.
+
+```json
+{
+  "autoloops": [ { ...loop, "bank": 1 } ],
+  "staticLooks": [ { ...look } ],
+  "positions": [ { "name": "Balcony", "aim": [ { "fixture": "fx-31", "pan": 30, "tilt": 70 } ], "note": "Over the crowd" } ],
+  "attributeCues": [ { "name": "MH - Star Prism", "settings": [ { "fixture": "fx-31", "attribute": "Gobo", "value": 86 } ], "note": "For big moments" } ],
+  "replace": { "<old position or cue id>": "<new id or name, or null>" },
+  "learned": { "fx-31": { "model": "Gobo: 0 open, 86 star (told by the user)", "note": "Left of the booth", "mount": "hanging" } },
+  "rename": { "loop-004": "New name" },
+  "buttonColours": { "loop-004": "#FF00FF", "look-007": "#FFFFFF" },
+  "buttonModes": { "look-007": "press" },
+  "move": [ { "loop": "loop-004", "bank": 2, "position": 1 } ],
+  "banks": [ { "number": 2, "name": "Party" } ],
+  "delete": [ "look-007" ]
+}
+```
+
+- **Create:** choose a new id (lowercase words with hyphens) and omit `slot`. A new loop needs `bank`.
+- **Edit:** `ssd show <id>`, change only what is needed, and send the **whole** loop or look back with the same id. Anything you leave out is removed. Keep `slot` as shown; leave out `bank` unless the loop should move. Keep `about` as it is unless the idea of the loop changed.
+- **Button colour:** every loop and look has a button in SoundSwitch and on the user's MIDI controller. **Give each one you create** a `buttonColour` in its `about`; the `light-designer` skill says how to choose it. For ones that exist, use `buttonColours` above, which needs no resending, and only when the user asks. It changes no lights. Black is refused, because SoundSwitch takes it as "no colour". `list` shows the colour each button has now. One you set none for keeps it.
+- **Button mode, static looks only:** `toggle` switches the look on and, pressed again, off; `press` shows it only while the button is held. **Give each look you create** a `buttonMode` in its `about`; the `light-designer` skill says which. For ones that exist, use `buttonModes` above, only when the user asks. `list` shows the mode each look has now, last on its line. Without a `buttonMode`, a button keeps that; a new look starts as `press`. When you turn a look into a different one, choose its mode, colour and the rest of `about` again. If the user says a button works wrongly but its mode here is already right, change nothing: tell them so, and that SoundSwitch gets it when they use Export in the app. Autoloops have no mode.
+- **Rename, move, delete:** use the keys above; do not resend the content. `rename` and `delete` also take position and cue ids.
+- A bank holds 32 loops. If it is full, tell the user and ask what should make room. Never delete to make room on your own. One changes file can swap loops between full banks: only the final result has to fit.
+- **`learned`** adds a line to the notes, and can record how a head is mounted. Use `model` for what is true for every light of the same brand and model, such as what a channel's values do: give it once, on any one of them. Use `note` for what is true only for that light, such as where it stands or a fault. Use it for confirmed facts only: what the user told you, or a DMX chart that matches the fixture. It never replaces existing notes. `manual` records the web address of a manual whose DMX map matches, if the model has none.
+- **`notes`** replaces **all** notes of the project, so use it only for what `learned` cannot do, such as the setup of a moving head, and only when the user asked for that correction. Read `project/notes.json` right before, change only those fields in a copy, send the whole object as `notes`, and check with `ssd diff` that nothing else changed. `ssd schema notes` lists the fields.
+
+## Positions and attribute cues
+
+These are shared building blocks: changing one changes every loop and look that uses it.
+
+- **Create:** leave out `id`. A loop or look in the same file can use the new one by its exact name. Create the ones a design needs, unless `describe` already lists one that does the job.
+- **Edit:** give the `id` and only what changes. For a position, list only the heads that move. For a cue, `settings` is the complete new list.
+- **Delete:** one that is in use is refused until `replace` says what takes its place (`null` removes those events).
+- **Position:** pan and tilt in percent of the motor's range, for every moving head. `describe` turns them into an estimated direction, which depends on how each head is mounted (hanging or standing); treat it as unconfirmed where it says so. Get values from `ssd aim`, which turns a direction as seen from the room into pan and tilt: `ssd aim all=0/-30`, or per head `ssd aim fx-1=-25/15 fx-2=25/15`. It prints an `aim` list to paste. It cannot know what the beam lands on, so tell the user to check it on the real lights.
+- **When the user says the directions or pictures of a head are wrong, but the real lights are right**, leave the positions alone: the setup of the head is wrong. It is in the notes of the fixture: `mount`, `frontPan` (the pan percent that faces the room), `panRange` and `tiltRange` in degrees (540 and 270 are assumed when missing, and `describe` does not say so), and `panReversed`.
+  - Find the cause by comparing the names and notes of the positions with the directions in `describe`. Matching heads that share the same pan in positions where both point one way face the same way, so their `frontPan` should be equal. Floor positions that read as "up" suggest a `tiltRange` that is too large. "Wide" that crosses and "Cross" that opens suggest that left and right are swapped in the names of the heads: ask which one is on which side, seen from the room.
+  - Take the ranges from the manual for the model, never from a similar light.
+  - Correct it with `notes` (above), or point the user to **The picture points the wrong way?** on the Venue page of the app. Then read the directions in `describe` again. It moves no light, but changes what `ssd aim` gives from now on.
+- **Attribute cue:** raw 0-255 values. What a number does depends on the fixture. Look in the notes on its model and on the fixture, and in existing cues, then in the DMX map or manual the user gave for the model (`describe` shows them), then in its DMX chart on the web. The channels of a map must match the ones in `describe`. If none has it, ask the user and wait. Never use a guessed value. Save the answer with `learned`. A cue that switches something on needs a partner that switches it off.
+- **Notes** say what one looks like and when to use it. Write one for everything you create, and read them before choosing. If existing ones have none, their name and values are all you know.
+
+## Autoloop
+
+```json
+{
+  "schema": "autoloop/v1", "id": "gold-pulse", "name": "Gold Pulse", "bank": 1, "lengthBeats": 64,
+  "about": { "request": "elegant gold", "energy": "mid", "tags": ["nye"], "buttonColour": "#FFB000" },
+  "main": {
+    "intensity": [ { "beat": 0, "percent": 100 }, { "beat": 2, "percent": 40 }, { "beat": 4, "percent": 100 } ],
+    "colour": [ { "from": 0, "to": 32, "start": "#FFD700", "end": "#FF9000" }, { "from": 32, "to": 64, "start": "#FF9000", "end": "#FFD700" } ],
+    "strobe": [ { "from": 62, "to": 64, "start": 80, "end": 80 } ],
+    "positions": [ { "beat": 0, "position": "<position id>" } ],
+    "movements": [ { "from": 0, "to": 64, "shape": "circle", "speed": { "start": 40, "end": 40 }, "size": { "start": 50, "end": 50 } } ],
+    "cues": [ { "beat": 0, "cue": "<attribute cue id>" } ]
+  },
+  "tracks": [
+    { "fixture": "fx-31", "colour": [ { "from": 0, "to": 64, "start": "#FFFFFF", "end": "#FFFFFF" } ],
+      "intensity": { "active": [ { "from": 32, "to": 64 } ], "points": [ { "beat": 32, "percent": 100 }, { "beat": 64, "percent": 60 } ] } }
+  ]
+}
+```
+
+- `lengthBeats` is 32, 64, 128, 256 or 512 (8, 16, 32, 64 or 128 bars). Use 64 unless the request suggests otherwise. Lengthening an existing loop leaves the new part empty until you fill it; when shortening, remove what no longer fits. It follows the music's tempo, so think in beats, never seconds. Beat 0 is the first beat; bar N starts at beat (N-1)*4.
+- **`main` drives every fixture**, including the laser and the light on an LED smoke machine. To keep one dark, give it a track that is active for the whole loop with points at 0 percent. A fixture in `tracks` overrides it: colour wherever it has a colour block, intensity only inside its `active` ranges.
+- **Intensity ramps** from point to point. For a sudden change put two points on the same beat: `{"beat":4,"percent":0},{"beat":4,"percent":100}`. For a steady level, one point at 0 and one at the end.
+- **Colour** fades from `start` to `end`; repeat the colour for a solid block. Blocks must be in time order and not overlap.
+- **Strobe** and **attribute cues** exist only on `main`. Strobe reaches every fixture. A cue reaches the fixtures `describe` lists for it and stays in force until another cue changes the same attribute, so set a starting state at beat 0 and end smoke with its OFF cue.
+- **Positions** exist only on `main` and move all moving heads. **Movements** draw a shape around the current position, so set a position first. They go on `main` for all heads, or in the track of one head, which then overrides `main`. `"reverse": true` draws the shape the other way round: give it to one head of a pair to mirror them. Shapes: circle, scan-horizontal, scan-vertical, oval-horizontal, oval-vertical, figure-8-horizontal, figure-8-vertical, square, triple-8-horizontal, triple-8-vertical.
+- Some existing loops have events just past the end. Leave them as they are unless asked.
+- The loop repeats: make the last beat lead back into beat 0.
+
+## Several venues, and groups of lights
+
+Most projects have one venue and no groups; `describe` then does not mention them, and this section does not matter.
+
+- **Venues.** One project can hold the rigs of several places. `describe` lists them under VENUES and says for each light which one it is in. Only the lights of one venue are ever used at the same time.
+  - **Loops are shared:** the same loop plays in every venue. `main` drives the lights of whichever venue is in use, and `tracks` holds the lights of all of them side by side. When you edit a loop for one venue, keep the tracks of the others exactly as `show` gives them. `sheet` shows what the loop does in each venue; read every part that you touched, including `main`, which touches all.
+  - **Static looks belong to one venue** and use only its lights. Give a new one its `venue`, by name; it can be left out when `fixtures` names lights, as those say it. Each venue has its own slots.
+  - **Positions and attribute cues are shared by name, with values for the lights of each venue.** A position without an `aim` for a head leaves that head where it is. Editing a position changes only the heads you list. A cue's `settings` is the complete list for all venues, so keep the entries of the others. `ssd aim all=0/-30 --venue <name>` aims the heads of one venue.
+  - If the request does not say which venue it is for, and it matters, ask.
+- **Groups.** `describe` lists them under GROUPS. A group can hold lights and other groups. In a loop, `tracks` takes a group's id in `fixture`, just like a light's: `{ "fixture": "gr-2", "colour": [ ... ] }`. A light follows its own track first, then its group, then the group around that, then `main`; colour, and intensity inside `active`, are each looked up separately. Use a group's track when its lights do the same, and tracks of single lights for what differs. A static look, position or cue names single lights, never a group.
+- **A light that can do "only its attributes"**, such as an on/off smoke machine, has nothing to put on a track, and the app shows no track for it, also inside a group. Switch it with attribute cues on `main`.
+- **Changing groups**, only when the user asks for it: `"groups": [{ "name": "Front", "members": ["fx-10", "fx-13"] }]` makes one, and its name works as `fixture` in loops of the same file. With an `id` it changes that group: `name`, `members` or both. `members` is the complete list, lights and groups of one venue. What is taken in leaves the group it was in, and a group that ends up empty has to be listed under `delete` as well.
+- Deleting a group keeps its lights but takes its tracks out of every loop. Say how many loops that affects before you do it. Moving a light to another group also changes what it follows in every loop that has a track for either group.
+- The parts of one light stay together. The whole light can go into a group.
+- Venues are made in SoundSwitch and are read-only here. If a design would be easier with a group that is not there, use one track per light, or suggest the group.
+
+## Static look
+
+```json
+{ "schema": "static-look/v1", "id": "warm-dinner", "name": "Warm Dinner", "about": { "buttonColour": "#FF8000", "buttonMode": "toggle" },
+  "fixtures": [
+    { "fixture": "fx-51", "intensity": 60, "colour": "#FFB060" },
+    { "fixture": "fx-31", "intensity": 40, "colour": "#FFA500", "position": "<position id>", "attributes": { "Gobo": 0 } } ] }
+```
+
+A look only sets what it lists; everything else keeps running. `strobe` is 0-100 percent. `attributes` are raw 0-255 values. Find out what they do in the same way as for attribute cues.
+
+SoundSwitch shows looks in 4 banks of 32: slots 1-32 are bank 1, 33-64 bank 2, 65-96 bank 3, 97-128 bank 4. A new look takes the first free slot; give a `slot` only to put it in a certain bank. `describe` says how many are free. Projects from before SoundSwitch 2.11 have bank 1 only. Fades, movement effects and the names of look banks can only be set in SoundSwitch.
+
+## Limits
+
+- A look listed as "(empty)" does nothing. Ignore it unless the user asks for it.
+- Fixtures, venues and the DMX patch are read-only. If a request needs a fixture that is not there, say so and offer the closest thing the rig can do. Never invent an id.
+- If `describe` shows a fixture as "information only", its DMX map was typed in by hand and it cannot be controlled.
+- Notes in `describe` come from the user. Follow them.

@@ -1,0 +1,78 @@
+import { headSetup, motorSigns, restAim, type MotorAim } from './direction.ts'
+import { groupsOf } from './rig.ts'
+import type { Autoloop, Fixture, Project, VenueInfo } from './schema.ts'
+
+/** What the lights do at a moment in a loop. Used by the app's preview and by "ssd sheet". */
+type Move = NonNullable<Autoloop['main']['movements']>[number]
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number]
+export function mix(a: string, b: string, t: number): string {
+  const x = rgb(a), y = rgb(b)
+  return '#' + x.map((v, i) => Math.round(v + (y[i]! - v) * t).toString(16).padStart(2, '0')).join('').toUpperCase()
+}
+export function levelAt(points: { beat: number; percent: number }[] | undefined, beat: number): number | undefined {
+  if (!points?.length) return undefined
+  const i = points.findLastIndex((p) => p.beat <= beat)
+  if (i < 0) return points[0]!.percent
+  const a = points[i]!, b = points[i + 1]
+  return b && b.beat > a.beat ? a.percent + ((b.percent - a.percent) * (beat - a.beat)) / (b.beat - a.beat) : a.percent
+}
+export function colourAt(blocks: { from: number; to: number; start: string; end: string }[] | undefined, beat: number) {
+  const c = blocks?.find((x) => x.from <= beat && x.to > beat)
+  return c && mix(c.start, c.end, (beat - c.from) / (c.to - c.from))
+}
+export interface Light { colour: string | undefined; level: number; strobe: boolean; position: string | undefined; moving: boolean }
+
+/** The tracks that decide what a light does, the strongest first: its own, then those of the groups it is in. The main track comes after them. */
+export const tracksFor = (venue: Pick<VenueInfo, 'fixtures' | 'groups'>, loop: Autoloop, id: string) => [id, ...groupsOf(venue, id).map((g) => g.id)].flatMap((x) => loop.tracks.find((t) => t.fixture === x) ?? [])
+
+/** What a fixture should roughly be doing at a beat: its own track wins over its group, and that over the main track. */
+export function lightAt(venue: Pick<VenueInfo, 'fixtures' | 'groups'>, loop: Autoloop, f: Fixture, beat: number): Light {
+  const tracks = tracksFor(venue, loop, f.id), c = f.capabilities
+  const own = tracks.map((t) => (t.intensity?.active.some((r) => r.from <= beat && r.to > beat) ? levelAt(t.intensity.points, beat) : undefined)).find((x) => x !== undefined)
+  let colour = tracks.map((t) => colourAt(t.colour, beat)).find((x) => x !== undefined) ?? colourAt(loop.main.colour, beat)
+  if (colour && f.wheelColours?.length) {
+    const want = rgb(colour), far = (h: string) => { const x = rgb(h); return Math.hypot(x[0] - want[0], x[1] - want[1], x[2] - want[2]) }
+    colour = f.wheelColours.reduce((a, b) => (far(b.colour) < far(a.colour) ? b : a)).colour
+  }
+  const at = (l?: { from: number; to: number }[]) => !!l?.some((r) => r.from <= beat && r.to > beat)
+  return {
+    colour, level: own ?? levelAt(loop.main.intensity, beat) ?? 100, strobe: c.strobe && at(loop.main.strobe),
+    position: c.position ? loop.main.positions?.findLast((p) => p.beat <= beat)?.position : undefined, moving: c.position && (tracks.some((t) => at(t.movements)) || at(loop.main.movements)),
+  }
+}
+
+const PATHS: Record<Move['shape'], (a: number) => [number, number]> = {
+  circle: (a) => [Math.cos(a), Math.sin(a)], 'scan-horizontal': (a) => [Math.sin(a), 0], 'scan-vertical': (a) => [0, Math.sin(a)], 'oval-horizontal': (a) => [Math.cos(a), Math.sin(a) / 2], 'oval-vertical': (a) => [Math.cos(a) / 2, Math.sin(a)],
+  'figure-8-horizontal': (a) => [Math.sin(a), Math.sin(2 * a) / 2], 'figure-8-vertical': (a) => [Math.sin(2 * a) / 2, Math.sin(a)], square: (a) => [clamp(1.4 * Math.cos(a), -1, 1), clamp(1.4 * Math.sin(a), -1, 1)],
+  'triple-8-horizontal': (a) => [Math.sin(a), Math.sin(3 * a) / 2], 'triple-8-vertical': (a) => [Math.sin(3 * a) / 2, Math.sin(a)],
+}
+/**
+ * Motor values of a head at `beat`: it glides to each position within a beat and draws its movement shape around it.
+ * The loop repeats, so before the first position it is still at the last one. How wide SoundSwitch draws a shape is an estimate.
+ */
+export function headAt(project: Project, loop: Autoloop, fixture: string, beat: number): MotorAim | undefined {
+  const setup = headSetup(project.venue, project.notes, fixture), signs = motorSigns(setup, project.venue, fixture)
+  const at = (id?: string): MotorAim | undefined => project.venue.positions.find((p) => p.id === id)?.aim.find((q) => q.fixture === fixture)
+  const list = [...(loop.main.positions ?? [])].sort((a, b) => a.beat - b.beat), i = list.findLastIndex((p) => p.beat <= beat)
+  const now = at((list[i] ?? list.at(-1))?.position), before = at(list.at(i - 1)?.position) ?? now
+  const t = i >= 0 ? Math.min(1, beat - list[i]!.beat) : 1, on = (l?: Move[]) => l?.find((m) => m.from <= beat && m.to > beat)
+  const m = tracksFor(project.venue, loop, fixture).map((t) => on(t.movements as Move[] | undefined)).find(Boolean) ?? on(loop.main.movements as Move[] | undefined)
+  if (!now && !m) return undefined
+  const to = now ?? restAim(setup), from = before ?? to
+  let pan = from.pan + (to.pan - from.pan) * t, tilt = from.tilt + (to.tilt - from.tilt) * t
+  if (m) {
+    const d = beat - m.from, part = d / (m.to - m.from), degrees = ((m.size.start + (m.size.end - m.size.start) * part) / 100) * 40
+    const turns = d * (0.04 + ((m.speed.start + ((m.speed.end - m.speed.start) * part) / 2) / 100) * 0.4), [dx, dy] = PATHS[m.shape](turns * 2 * Math.PI * (m.reverse ? -1 : 1))
+    pan += (dx * degrees * 100 * signs.pan) / setup.panRange; tilt += (dy * degrees * 100 * signs.tilt) / setup.tiltRange
+  }
+  return { pan: clamp(pan, 0, 100), tilt: clamp(tilt, 0, 100) }
+}
+export function smokeAt(project: Project, loop: Autoloop, fixture: string, beat: number): boolean {
+  for (const c of [...(loop.main.cues ?? [])].reverse()) if (c.beat <= beat) {
+    const s = project.venue.attributeCues.find((x) => x.id === c.cue)?.settings.find((q) => q.fixture === fixture && /smoke|shoot|fog|haze/i.test(q.attribute))
+    if (s) return s.value > 0
+  }
+  return false
+}
+
