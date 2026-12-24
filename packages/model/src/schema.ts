@@ -1,0 +1,177 @@
+import { z } from 'zod'
+import { FIXTURE_TYPES } from './fixture-type.ts'
+
+export const BEATS_PER_BAR = 4
+/** The lengths SoundSwitch offers for a new autoloop. */
+export const LOOP_BARS = [8, 16, 32, 64, 128]
+export const LOOP_SLOTS = 128
+export const LOOPS_PER_BANK = 32
+/** Index = the number SoundSwitch stores. Order taken from its Movement Effects dialog. */
+export const MOVEMENT_SHAPES = [
+  'circle', 'scan-horizontal', 'scan-vertical', 'oval-horizontal', 'oval-vertical',
+  'figure-8-horizontal', 'figure-8-vertical', 'square', 'triple-8-horizontal', 'triple-8-vertical',
+] as const
+
+const id = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'use lowercase words joined by hyphens').max(80)
+/** Longer than SoundSwitch shows well, but one that is there already must not make the project unreadable. */
+export const NAME_LIMIT = 255
+const name = z.string().trim().min(1).max(NAME_LIMIT), newName = z.string().trim().min(1).max(64)
+const beat = z.number().describe('Beats from the start of the loop; 0 is the first beat')
+const percent = z.number().min(0).max(100)
+const colour = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'use #RRGGBB').transform((s) => s.toUpperCase())
+const range = { from: beat, to: beat }
+
+const IntensityPoint = z.strictObject({ beat, percent })
+const ColourBlock = z.strictObject({ ...range, start: colour, end: colour }).describe('Fades from start to end; use the same colour twice for a solid block')
+const StrobeBlock = z.strictObject({ ...range, start: percent, end: percent }).describe('Strobe speed in percent')
+const Movement = z.strictObject({
+  ...range, shape: z.enum(MOVEMENT_SHAPES), reverse: z.boolean().optional(),
+  speed: z.strictObject({ start: percent, end: percent }), size: z.strictObject({ start: percent, end: percent }),
+}).describe('A shape drawn around the current position by moving heads')
+
+export const FixtureTrack = z.strictObject({
+  fixture: z.string(),
+  intensity: z.strictObject({
+    active: z.array(z.strictObject(range)).describe('Where this fixture ignores the main intensity and follows its own points'),
+    points: z.array(IntensityPoint),
+  }).optional(),
+  colour: z.array(ColourBlock).optional().describe('Overrides the main colour wherever a block exists'),
+  movements: z.array(Movement).optional(),
+})
+
+const buttonColour = z.string().regex(/^#(?!000000)[0-9A-Fa-f]{6}$/, 'must be a colour such as #FF0000, and not black: SoundSwitch takes black as "no colour"')
+  .describe('Colour of its button in SoundSwitch and on a MIDI controller, so the user recognises it. The lights do not change. Not black. Without it, the button keeps the colour it has')
+
+export const Autoloop = z.strictObject({
+  schema: z.literal('autoloop/v1'),
+  id,
+  slot: z.int().min(1).max(LOOP_SLOTS),
+  name,
+  lengthBeats: z.int().min(4).multipleOf(BEATS_PER_BAR).describe(`Length in beats, 4 per bar. SoundSwitch offers ${LOOP_BARS.join(', ')} bars, so ${LOOP_BARS.map((b) => b * BEATS_PER_BAR).join(', ')} beats; 64 is the usual choice`),
+  about: z.strictObject({ request: z.string().optional(), energy: z.enum(['low', 'mid', 'high', 'peak']).optional(), tags: z.array(z.string()).optional(),
+    buttonColour: buttonColour.optional() }).optional(),
+  main: z.strictObject({
+    intensity: z.array(IntensityPoint).optional().describe('Level ramps between points; two points on the same beat make a jump'),
+    colour: z.array(ColourBlock).optional(),
+    strobe: z.array(StrobeBlock).optional(),
+    positions: z.array(z.strictObject({ beat, position: z.string() })).optional(),
+    movements: z.array(Movement).optional(),
+    cues: z.array(z.strictObject({ beat, cue: z.string() })).optional().describe('Attribute cues; each stays in force until another cue changes the same attribute'),
+  }).describe('Applies to every fixture unless a fixture track overrides it'),
+  tracks: z.array(FixtureTrack),
+})
+
+const buttonMode = z.enum(['toggle', 'press']).describe('How its button works in SoundSwitch: "toggle" switches the look on and, pressed again, off; "press" shows it only while the button is held. Without it, the button keeps the mode it has')
+
+export const StaticLook = z.strictObject({
+  schema: z.literal('static-look/v1'),
+  id,
+  slot: z.int().min(1),
+  name,
+  about: z.strictObject({ ...Autoloop.shape.about.unwrap().shape, buttonMode: buttonMode.optional() }).optional(),
+  fixtures: z.array(z.strictObject({
+    fixture: z.string(),
+    intensity: percent.optional(), strobe: percent.optional(), colour: colour.optional(), position: z.string().optional(),
+    attributes: z.record(z.string(), z.int().min(0).max(255)).optional().describe('Attribute name to DMX value'),
+  })),
+})
+
+export const Banks = z.strictObject({
+  schema: z.literal('banks/v1'),
+  banks: z.array(z.strictObject({ number: z.int().min(1), name, loops: z.array(z.string()).max(LOOPS_PER_BANK) })),
+})
+
+const FixtureNote = z.strictObject({
+  type: z.enum(FIXTURE_TYPES).optional().describe('What kind of light it is; guessed when missing'),
+  label: z.string().optional(), location: z.string().optional(), role: z.string().optional(), notes: z.string().optional(),
+  noStrobe: z.boolean().optional(), maxIntensity: percent.optional(),
+  mount: z.enum(['hanging', 'standing']).optional().describe('Moving heads: hanging upside down, or standing on its base'),
+  panRange: z.number().min(90).max(720).optional().describe('Degrees the head turns over the whole pan channel; 540 when missing'),
+  tiltRange: z.number().min(90).max(360).optional().describe('Degrees the head tilts over the whole tilt channel; 270 when missing'),
+  frontPan: percent.optional().describe('Pan value at which the head faces the room; estimated when missing'),
+  panReversed: z.boolean().optional().describe('More pan turns the other way than usual'),
+})
+const link = z.string().regex(/^https?:\/\/\S+$/i, 'must be a web address that starts with https:// or http://')
+const ModelNote = z.strictObject({
+  brand: z.string().optional().describe('The real brand, when SoundSwitch does not know it or has it wrong'),
+  model: z.string().optional().describe('The real model name, as printed on the light or in its manual'),
+  notes: z.string().optional().describe('What is true for every light of this model, such as what the gobo values show'),
+  manual: link.optional().describe('Web address of the user manual that has the DMX map'),
+  dmxMap: z.string().optional().describe('The DMX map as the manual gives it, as text'),
+  dmxMapFiles: z.array(z.string().regex(/^[a-z0-9-]+\.(png|jpg|gif|webp|pdf)$/, 'must be the name of a file in manuals/')).optional().describe('Pictures or PDFs of the DMX map, in manuals/ next to the project folder'),
+})
+export const Notes = z.strictObject({
+  schema: z.literal('notes/v1'),
+  general: z.string(),
+  models: z.record(z.string(), ModelNote).default({}).describe('Brand and model, as "ssd describe" names them, to what is true for every light of that model'),
+  fixtures: z.record(z.string(), FixtureNote).describe('Fixture id to what is true for that one light only'),
+  positions: z.record(z.string(), z.string()).describe('Position id to what it looks like in the room'),
+  attributeCues: z.record(z.string(), z.string()).default({}).describe('Attribute cue id to what it looks like and when to use it'),
+  palette: z.array(z.strictObject({ name, colour })).default([]).describe("The user's own colours"),
+  fixtureOrder: z.array(z.string()).default([]).describe('Fixture ids in the order the app shows them; any others follow'),
+  manualFixtures: z.array(z.strictObject({
+    name, dmxStart: z.int().min(1).max(512),
+    channels: z.array(z.strictObject({ channel: z.int().min(1).max(512), function: z.string().min(1) })),
+  })).describe('DMX maps typed in for fixtures the project file could not describe. Information only: they cannot be controlled.'),
+})
+
+const guid = z.string().regex(/^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/, 'must be an id from this project')
+const Aim = z.strictObject({ fixture: z.string(), pan: percent, tilt: percent })
+const Setting = z.strictObject({ fixture: z.string(), attribute: z.string(), value: z.int().min(0).max(255) })
+export const VenueLists = z.object({
+  positions: z.array(z.strictObject({ id: guid, name, aim: z.array(Aim) })),
+  attributeCues: z.array(z.strictObject({ id: guid, name, settings: z.array(Setting) })),
+})
+const note = z.string().optional().describe('What it looks like and when to use it; an empty text removes the note')
+
+/** What an agent or the app may submit in one step. */
+export const Changes = z.strictObject({
+  positions: z.array(z.strictObject({ id: guid.optional().describe('Leave out to create a new one'), name: newName.optional(), aim: z.array(Aim).optional().describe('Pan and tilt in percent. A new position needs every moving head; an edit only those that change'), note })).optional(),
+  attributeCues: z.array(z.strictObject({ id: guid.optional().describe('Leave out to create a new one'), name: newName.optional(), settings: z.array(Setting).optional().describe('The complete list; it replaces the old one'), note })).optional(),
+  replace: z.record(z.string(), z.string().nullable()).optional().describe('Swap every use of a position or attribute cue (id) for another of the same kind (id or name), or null to remove the uses. Needed before deleting one that is in use'),
+  autoloops: z.array(z.strictObject({ ...Autoloop.shape, slot: Autoloop.shape.slot.optional(), bank: z.int().optional().describe('Bank for a new loop, or to move an existing one') })).optional(),
+  staticLooks: z.array(z.strictObject({ ...StaticLook.shape, slot: StaticLook.shape.slot.optional() })).optional(),
+  rename: z.record(z.string(), newName).optional().describe('Loop, look, position or attribute cue id to new name'),
+  buttonColours: z.record(z.string(), buttonColour.nullable()).optional().describe('Loop or look id to the colour of its button, without sending the whole loop or look; null to stop setting it'),
+  buttonModes: z.record(z.string(), buttonMode.nullable()).optional().describe('Static look id to the mode of its button, without sending the whole look; null to stop setting it'),
+  move: z.array(z.strictObject({ loop: z.string(), bank: z.int(), position: z.int().min(1).optional() })).optional(),
+  banks: z.array(z.strictObject({ number: z.int(), name: newName })).optional().describe('Rename banks'),
+  delete: z.array(z.string()).optional().describe('Loop, look, position or attribute cue ids'),
+  learned: z.record(z.string(), z.strictObject({ note: z.string().trim().min(1).optional().describe('True for this one light, such as where it stands. Added as a new line to its notes; nothing is replaced'), model: z.string().trim().min(1).optional().describe('True for every light of the same brand and model, such as what a gobo value shows. Added as a new line to the notes on the model'), manual: link.optional().describe('Web address of the manual whose DMX map matches the fixture, when the model has none yet'), mount: FixtureNote.shape.mount })).optional()
+    .describe('Fixture id to confirmed facts about it, from the user or a manual, so nobody has to ask again'),
+  notes: Notes.optional(),
+})
+
+export type Autoloop = z.infer<typeof Autoloop>
+export type FixtureTrack = z.infer<typeof FixtureTrack>
+export type StaticLook = z.infer<typeof StaticLook>
+export type LookFixture = StaticLook['fixtures'][number]
+export type Banks = z.infer<typeof Banks>
+export type Notes = z.infer<typeof Notes>
+export type Changes = z.input<typeof Changes>
+export type VenueLists = z.infer<typeof VenueLists>
+
+export interface Fixture {
+  id: string; name: string; profile: string; manufacturer: string
+  dmx: { start: number; channels: number }
+  capabilities: { colour: 'rgb' | 'wheel' | 'none'; dimmer: boolean; strobe: boolean; position: boolean }
+  wheelColours?: { name: string; colour: string }[]
+  attributes: { name: string; channel: number }[]
+}
+export interface VenueInfo {
+  schema: 'venue/v1'
+  id: string; name: string
+  fixtures: Fixture[]
+  positions: VenueLists['positions']
+  attributeCues: VenueLists['attributeCues']
+  lookSlots: number
+}
+export interface Project { venue: VenueInfo; notes: Notes; banks: Banks; autoloops: Autoloop[]; staticLooks: StaticLook[] }
+
+export const jsonSchemas = () => ({
+  autoloop: z.toJSONSchema(Autoloop, { io: 'input' }),
+  'static-look': z.toJSONSchema(StaticLook, { io: 'input' }),
+  banks: z.toJSONSchema(Banks, { io: 'input' }),
+  notes: z.toJSONSchema(Notes, { io: 'input' }),
+  changes: z.toJSONSchema(Changes, { io: 'input' }),
+})

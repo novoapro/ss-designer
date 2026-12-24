@@ -1,0 +1,12 @@
+#!/bin/sh
+# Runs the ssd command from any folder. Imported projects contain a link to this
+# file; when started through that link it works on that project.
+here=$(cd "$(dirname "$0")" && pwd)
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+dir=$(cd "$(dirname "$self")" && pwd)
+if [ -f "$here/info.json" ]; then export SSD_HERE="$here"; fi
+INIT_CWD=$(pwd) exec "$dir/node_modules/.bin/tsx" "$dir/packages/cli/src/main.ts" "$@"

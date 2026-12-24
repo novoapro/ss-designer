@@ -1,0 +1,217 @@
+<p align="center">
+  <img src="assets/logo-readme.png" alt="SoundSwitch Designer logo: a sound wave enters a prism and leaves as beams of light" width="360">
+</p>
+
+<h1 align="center">SoundSwitch Designer</h1>
+
+<p align="center">Design autoloops, static looks, positions and attribute cues for SoundSwitch in your browser, by hand or with an AI agent.</p>
+
+SoundSwitch Designer translates a SoundSwitch project into readable, validated JSON, and back. You edit it in a web app that runs on your Mac; an agent such as Claude Code can edit the same project with you, through the `ssd` command and the skills in `skills/`.
+
+![The autoloops of a project: four banks of 32 pads, each with its colours and button colour](assets/Screenshot3.png)
+
+> [!IMPORTANT]
+> This is an independent project. It is not made, approved or supported by SoundSwitch. It reads and writes SoundSwitch's own project files, whose format is not published, so a new SoundSwitch version can break it. Start with a working copy (step 4 below), keep a backup of your shows, and try new positions on the real lights before an event.
+
+## What it looks like
+
+**The loop editor**: every fixture on a timeline, with a preview of the rig while the loop plays.
+
+![The loop editor, with a preview of all lights above a timeline of intensity, colour, strobe, positions, movement and attribute cues](assets/Screenshot2.png)
+
+**Positions**: where the moving heads point, with a picture and a description that an agent can read.
+
+![Thirteen positions, each with a drawing of both moving heads, a name and a description](assets/Screenshot1.png)
+
+## What you need
+
+| | |
+|---|---|
+| A Mac | macOS 15 or newer is recommended, because removing a project uses its built-in `trash` command. **Windows and Linux are not supported**: the app could not tell there whether SoundSwitch is open |
+| [Node.js](https://nodejs.org) | 22.12 or newer; `node -v` shows yours. It includes `npm` |
+| [Git](https://git-scm.com) | Or download the code as a ZIP from GitHub |
+| SoundSwitch | With at least one project, whose lights are already set up. Developed with version 2.11.2 |
+| [Claude Code](https://code.claude.com/docs) | Optional, for designing with an agent |
+
+## Setup
+
+**1. Get the code.** Put it where it can stay: opened projects remember where it is.
+
+    git clone https://github.com/novoapro/ss-designer.git
+    cd ss-designer
+
+**2. Install what it needs.** Only once, and again after an update.
+
+    npm install
+
+**3. Start it.**
+
+    npm start
+
+Wait for `SoundSwitch Designer is running at http://localhost:4170`, then open <http://localhost:4170> in your browser. Leave the Terminal window open while you work. Ctrl C stops the app; everything you saved stays.
+
+**4. Open a project.** The first page lists the projects in `~/Music/SoundSwitch`. **Choose another folder** opens any other folder that ends in `.ssproj`. For your first try choose **A working copy**, so the original is never changed.
+
+**5. Change something and export it.** Edit a loop, press **Save**, and quit SoundSwitch. Then open **Export to SoundSwitch** in the app and press **Export**. Open the project in SoundSwitch to see the result.
+
+**6. Optional: design with an agent.** [Install Claude Code](https://code.claude.com/docs) and sign in. In the app, press **Work with Claude**, copy the command, and run it in a new Terminal window. See [With an agent](#with-an-agent).
+
+The app only listens on your own computer and does not send your projects anywhere. An agent does send what it reads to its provider. Only open projects from people you trust: a `.ssproj` can contain an `ss-designer/` folder, and an agent follows the instructions in it.
+
+### Updating
+
+Stop the app, then:
+
+    git pull
+    npm install
+    npm start
+
+When a project has older AI skills, the app offers to update them.
+
+### Settings
+
+Set these in front of the command when you need them, for example `PORT=5000 npm start`.
+
+| Variable | What it sets | Normally |
+|---|---|---|
+| `PORT` | Where the app answers | `4170` |
+| `SSD_SOUNDSWITCH_DIR` | The folder whose projects the first page lists | `~/Music/SoundSwitch` |
+| `SSD_DATA` | Where the list of opened projects is kept | `data/` in this folder |
+
+### If something does not work
+
+| What you see | What to do |
+|---|---|
+| `Could not start on port 4170` | The app is already running in another window, or something else uses the port. Stop that, or start with another `PORT` |
+| `command not found: npm` | Install Node.js, then open a new Terminal window |
+| Your project is not on the first page | Press **Choose another folder**, or paste the path of the `.ssproj` folder |
+| Export says SoundSwitch is running | Quit SoundSwitch completely (Cmd Q), then export again |
+| `./ssd` in a project says a file is missing | This folder was moved. Start the app once from its new place, then open the project again |
+
+## Where a project is kept
+
+You always open a SoundSwitch project: a folder that ends in `.ssproj`. The first page lists the ones in your SoundSwitch folder, and **Choose another folder** opens any other. It then asks how you want to work:
+
+| | A working copy | This project |
+|---|---|---|
+| What happens | The whole folder is copied, with a name and place you choose, and you work in the copy | You work in the project you opened |
+| Command | `./ssd open <project.ssproj> --copy <new.ssproj>` | `./ssd open <project.ssproj>` |
+
+Either way this app keeps its readable files in one folder inside that project, `ss-designer/`, and exports into that same project.
+
+## Exporting
+
+**Export to SoundSwitch** (`./ssd export`) writes the loop, bank and venue files of the project you are working in. Tracks, videos and settings are not touched, and `ss-designer/` stays with its history. Before each export the old files are copied to `ss-designer/backups/<time>/`; to go back, quit SoundSwitch and copy them over the ones in the `.ssproj`.
+
+Every export is clean. It takes out:
+
+- programming and values for fixtures that are no longer patched
+- links to positions and attribute cues that no longer exist
+- programming that factory loops carry for venues that are not in the project
+- static looks and attribute cues with nothing in them, here as well (Undo brings them back)
+- loop files that are in no bank, and bank entries whose loop file is missing
+
+The page lists all of it before you export.
+
+- It stops if SoundSwitch is running, because SoundSwitch could write its own version back.
+- It stops if the project was changed in SoundSwitch since you opened it or last exported. Import those changes first (below), so they are not lost.
+
+## Changes made in SoundSwitch
+
+You can keep working in SoundSwitch on the same project. Save there, and within a few seconds the app shows what changed and offers to import it. If you press **Later**, a bar stays at the top, and opening a loop, look, position or cue asks again. While you have unsaved edits only the bar shows, and the question comes after you save. **Import from SoundSwitch** on the Export page (`./ssd import`) does the same at any time.
+
+- Changes to different things are combined: a loop edited there and another edited here both stay.
+- Changes to different parts of the same thing are combined too, such as the colours of one light there and the main cues here. The app says which ones.
+- When both sides changed the same part you choose one version, or both: yours then becomes a copy called "(my version)". With every slot used there is no room for a copy, so you choose one of the two.
+- Fixtures and DMX addresses always follow SoundSwitch. Programming for a light that was removed or replaced there is left out.
+- Notes, manuals and descriptions stay. Undo takes the whole import back.
+
+Loops may get another slot number on export: SoundSwitch keeps the first 8 loops of each bank in slots 1 to 32. Banks, order and names stay as you made them.
+
+Export refuses to run while there are changes that were not imported. `./ssd export --overwrite` skips that; the backup then has the only copy of them.
+
+`data/projects.json` is only the list of opened projects. If you move or rename a project in Finder, open it again from its new place.
+
+**Removing a project:** press **Remove** on its card on the first page, or run `./ssd remove <id>`. The `ss-designer/` folder goes to the Trash with its notes, history and backups. SoundSwitch's own files are never touched. A project can also just be taken off the list (`--keep-files`).
+
+**Coming back later:** run `npm start` in this folder again and open the same address. The first page lists every opened project with its saved changes.
+
+## With an agent
+
+Open Claude Code in the project's own folder and ask, for example, "Make an elegant gold New Year's set, 4 loops and 2 looks":
+
+    cd <project>.ssproj/ss-designer && claude
+
+The app shows this command, ready to copy, under **Work with Claude** in the header. Changes appear in the app under **Changes**, where you can undo them.
+
+Each project folder contains:
+
+| Item | What it is |
+|---|---|
+| `CLAUDE.md` | This project's own rules. Edit freely; they win over the shared rules |
+| `.claude/rules/shared.md` | This project's copy of `rules/shared-rules.md`, the rules for every project. Add your own `.md` files next to it for more |
+| `manuals/` | Pictures and PDFs of DMX maps you added to a brand and model on the Venue page |
+| `.claude/skills/` | This project's copy of the skills in `skills/` |
+| `ssd` | Starts the command, which works on this project. `./ssd --help` lists what it can do |
+
+Claude finds everything it needs inside the project folder, so it does not ask for access to other folders.
+
+**Updating the skills and rules.** The recommended ones are in this app, in `skills/` and `rules/shared-rules.md`. Their version follows from their content, so any edit there makes a new version. When you open a project with an older one, the app offers to update it; **Refresh AI skills and rules** under **Work with Claude** (or `./ssd update-skills`) does it at any time. An update replaces the copies in the project with the latest. It first tells you if you edited them there. `CLAUDE.md` and skills, rules or files you added yourself are never touched. Start a new Claude session afterwards.
+
+New projects get their `CLAUDE.md` from `rules/project-template.md`.
+
+## Finding your way
+
+- **Cmd K** jumps to any loop, look, position, cue or screen by name.
+- The header shows whether SoundSwitch has your latest work: **In sync**, **Ready to export** or **Edited in SoundSwitch**. It opens the Export page.
+- Ticks and menus on a pad appear when you point at it.
+- Animations follow the system setting for reduced motion.
+
+## What you can change
+
+| | |
+|---|---|
+| All lists | Tick several items to delete, duplicate or rename them together, and to move loops to another bank |
+| Autoloops | Everything, in lengths of 8, 16, 32, 64 or 128 bars |
+| Static looks | Everything except fades, movement effects and the names of look banks. 4 banks of 32; projects last saved before SoundSwitch 2.11 have only the first |
+| Autoloop banks | Everything |
+| Button colours ("MIDI Output Color") | Shown on the edge of every pad. Click it to change one, or tick several; agents set them too. Exporting writes them. A button without one keeps its colour, and so does one you recolour in SoundSwitch afterwards. Colours picked in SoundSwitch are not imported |
+| Button mode of static looks (toggle or press) | Shown on every look's pad. Change it in the pad's menu, or for several ticked looks; agents set it too. It follows the same rules as the colours |
+| Positions, attribute cues | Create, edit, describe, rename, delete. Deleting one that is in use asks what should replace it |
+| Venue | Kind of light, how moving heads are mounted, names, places, notes, for each brand and model a link to the manual and its DMX map as text, pictures or PDF, and the order fixtures are shown in, plus your own colours. These stay in this app: SoundSwitch has nowhere to store them |
+| Fixtures, DMX addresses | Only in SoundSwitch; save there and import the changes here |
+
+Notes on lights come in two kinds, both on the Venue page. **Brand and model**: the real brand and model, plus what is true for every light of it, such as what the gobo values show; written once and shared. **Only this light**: its name, place and anything that sets it apart.
+
+Descriptions on positions, cues and fixtures are what an agent knows about your room, so they directly improve its designs.
+
+## Layout
+
+| Folder | Purpose |
+|---|---|
+| `packages/codec` | SoundSwitch binary files to raw structures and back |
+| `packages/model` | Readable schema, validation, translation, change sets |
+| `packages/cli` | `ssd` |
+| `apps/server`, `apps/web` | Local server and web app |
+| `skills` | `soundswitch-project` (how) and `light-designer` (what). The agent works only from the project as it is now, and creates the cues and positions a design needs. What a fixture can do comes from its notes, then the manual or DMX map you added, then the web; if none has it, the agent asks you and saves your answer in the notes |
+| `rules` | Rules for agents, copied into every project |
+
+## Tests
+
+    npm run typecheck
+    npm test             # unit tests
+    npm run test:e2e     # browser tests, need Google Chrome
+
+Most tests work on copies of one real SoundSwitch project, `../Home.ssproj`, which is not included. Without it they fail with `ENOENT ... Home.ssproj`. These need no project:
+
+    npx vitest run packages/model/test/{merge-parts,buttons,safety}.test.ts
+
+## License
+
+[MIT](LICENSE)
+
+## Support
+
+If this saves you time before a show, you can buy me a coffee.
+
+<a href="https://buymeacoffee.com/novoa.pro"><img src="apps/web/public/coffee.svg" alt="Buy me a coffee" height="50"></a>
