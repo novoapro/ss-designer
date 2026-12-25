@@ -12,7 +12,7 @@ const make = (loops: number) => ({
   venue: { fixtures: [fixture('fx-1'), fixture('fx-2')], lookSlots: 128,
     positions: [{ id: 'P1', name: 'Pos', aim: [{ fixture: 'fx-1', pan: 1, tilt: 1 }, { fixture: 'fx-2', pan: 1, tilt: 1 }] }],
     attributeCues: [{ id: 'C1', name: 'Cue', settings: [{ fixture: 'fx-1', attribute: 'Gobo', value: 1 }, { fixture: 'fx-2', attribute: 'Gobo', value: 1 }] }] },
-  notes: { fixtures: {}, models: {}, positions: {}, attributeCues: {} },
+  context: { fixtures: {}, models: {}, positions: {}, attributeCues: {} },
   banks: { schema: 'banks/v1', banks: [0, 1, 2, 3].map((b) => ({ number: b + 1, name: `Bank ${b + 1}`, loops: Array.from({ length: 32 }, (_, i) => b * 32 + i + 1).filter((n) => n <= loops).map(pad) })) },
   autoloops: Array.from({ length: loops }, (_, i) => ({ schema: 'autoloop/v1', id: pad(i + 1), slot: i + 1, name: `Loop ${i + 1}`, lengthBeats: 32, main: { intensity: [{ beat: 0, percent: i % 100 }], cues: [{ beat: i % 32, cue: 'C1' }] }, tracks: [{ fixture: 'fx-1', colour: solid('#0000FF') }, { fixture: 'fx-2', colour: solid('#0000FF') }] })),
   staticLooks: [{ schema: 'static-look/v1', id: 'look-001', slot: 1, name: 'Look', fixtures: [{ fixture: 'fx-1', intensity: 10, attributes: { Gobo: 1, Prism: 1 } }] }],

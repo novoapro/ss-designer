@@ -1,4 +1,4 @@
-import type { Notes } from './schema.ts'
+import type { AiContext } from './schema.ts'
 
 /** What a colour says about a position, attribute cue or movement in this app. The same for every project, so the user and every agent read a timeline alike. */
 export const MEANINGS = [
@@ -18,4 +18,4 @@ export const meaningOf = (colour: string | undefined) => MEANINGS.find((m) => m.
 const AUTOMATIC = ['#7FA39A', '#B59A7A', '#8C93B8', '#A8A96F', '#B08398', '#6F9DB0', '#9C8BB0', '#8FAE7E', '#B58878', '#7C8FA6', '#A39480', '#88A6A8']
 export const automatic = (place: number) => AUTOMATIC[Math.max(0, place) % AUTOMATIC.length]!
 /** `id` is that of a position or cue, or the shape of a movement; `list` is all of its kind. */
-export const eventColour = (notes: Pick<Notes, 'eventColours'>, id: string, list: readonly string[]) => notes.eventColours?.[id] ?? automatic(list.indexOf(id))
+export const eventColour = (context: Pick<AiContext, 'eventColours'>, id: string, list: readonly string[]) => context.eventColours?.[id] ?? automatic(list.indexOf(id))

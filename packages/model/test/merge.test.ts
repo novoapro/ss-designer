@@ -20,7 +20,7 @@ const freeSlot = [...Array(128)].map((_, i) => i + 1).find((s) => !base.autoloop
 describe('merging', () => {
   it('changes nothing when only one side has work', () => {
     const p = edit((x) => { x.autoloops[0]!.name = 'A'; drop(x, 'loop-002'); x.banks.banks[0]!.loops.reverse(); x.venue.positions[0]!.name = 'Moved' })
-    expect(mergeProjects(base, base, p)).toMatchObject({ project: { ...p, notes: base.notes }, conflicts: [] })
+    expect(mergeProjects(base, base, p)).toMatchObject({ project: { ...p, context: base.context }, conflicts: [] })
     expect(mergeProjects(base, p, base)).toMatchObject({ project: { autoloops: p.autoloops, banks: p.banks }, conflicts: [] })
   })
   it('combines edits to different things, and to different parts of one thing', () => {
@@ -97,13 +97,13 @@ it('imports from SoundSwitch, exports both sides, and can be undone', () => {
   // A loop made here, exported, then edited there: it is the same loop, not a new one.
   ws.begin(id, 'gold'); ws.apply(id, { autoloops: [{ ...ws.load(id).autoloops[0]!, id: 'gold', slot: undefined, name: 'Gold', bank: 1, about: { request: 'gold' } }] }); ws.save(id)
   outside((p) => { p.autoloops.find((l) => l.name === 'Gold')!.lengthBeats = 128; p.autoloops[1]!.name = 'Theirs' })
-  ws.begin(id, 'mine'); ws.apply(id, { rename: { 'loop-001': 'Mine' }, learned: { 'fx-31': { note: 'weak lamp' } } })
+  ws.begin(id, 'mine'); ws.apply(id, { rename: { 'loop-001': 'Mine' }, learned: { 'fx-31': { context: 'weak lamp' } } })
   expect(() => ws.save(id)).toThrow(/Import those changes first/)
   expect(ws.incoming(id)).toMatchObject({ conflicts: [], changes: [{ name: 'Theirs' }, { name: 'Gold' }] })
   const before = ws.load(id)
   ws.import(id)
   const now = ws.load(id), gold = now.autoloops.filter((l) => l.name === 'Gold')
-  expect([gold.map((l) => [l.lengthBeats, l.about]), !!loop(now, 'Mine'), !!loop(now, 'Theirs'), now.notes.fixtures['fx-31']!.notes, ws.incomingMark(id)]).toEqual([[[128, { request: 'gold' }]], true, true, 'weak lamp', undefined])
+  expect([gold.map((l) => [l.lengthBeats, l.about]), !!loop(now, 'Mine'), !!loop(now, 'Theirs'), now.context.fixtures['fx-31']!.context, ws.incomingMark(id)]).toEqual([[[128, { request: 'gold' }]], true, true, 'weak lamp', undefined])
   ws.undo(id)
   expect([ws.load(id), !!ws.incomingMark(id)]).toEqual([before, true])
   ws.import(id); ws.save(id)

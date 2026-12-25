@@ -1,10 +1,10 @@
 # Casting any rig
 
-Work from `describe`: abilities, channels, notes, places. The names below are kinds, not promises: a "laser" may turn out to be a derby with a strobe.
+Work from `describe`: abilities, channels, AI Context, places in the room. The names below are kinds, not promises: a "laser" may turn out to be a derby with a strobe.
 
 ## Sort it first
 
-For each fixture write one line: **wide or narrow, fast or slow, mixes colour or not, moves or not, where it stands.** Fixtures with the same line are a group. Add what the notes praise or warn about: it often decides the job. Then split each group by place: left and right, inside and outside, front and back, high and low.
+For each fixture write one line: **wide or narrow, fast or slow, mixes colour or not, moves or not, where it stands.** Fixtures with the same line are a group. Add what the AI Context praises or warns about: it often decides the job. Then split each group by place: left and right, inside and outside, front and back, high and low.
 
 | Can do | Best at | Watch out |
 |---|---|---|
@@ -15,7 +15,7 @@ For each fixture write one line: **wide or narrow, fast or slow, mixes colour or
 | Colour wheel | Pure solid colours | Mechanical: listed colours only, solid blocks of 2 beats or more, never fades. When `main` fades, give it its own colour track |
 | Gobo | Pattern on surfaces and in the air | Reads when slow, still or in haze |
 | Prism | One beam becomes many: size at once | Loses brightness and edge. Save it |
-| Laser, derby, moonflower | A crowd of small beams. Fills a small room | Tiring when always on. Follow its safety notes; never into eyes |
+| Laser, derby, moonflower | A crowd of small beams. Fills a small room | Tiring when always on. Follow its safety advice; never into eyes |
 | Strong white or strobe | Accents and hits | Blinds. Short, and rare |
 | Smoke or haze | Makes beams visible | Follow ON with OFF 2 to 8 beats later. An LED smoke machine can be used as a light without smoke |
 | Only on or off | A switch: on for a phrase, then off | No fades; do not plan it as a pulse |
@@ -37,7 +37,7 @@ For each fixture write one line: **wide or narrow, fast or slow, mixes colour or
 1. Symmetry, and beams that go outwards.
 2. Different parts for twins: two answering lights seem like more than two lights in unison.
 3. Depth: base and lead in different colours and at different levels, not one flat tone.
-4. Haze or a short smoke burst before beam moments, if there is a machine and the notes allow it.
+4. Haze or a short smoke burst before beam moments, if there is a machine and the AI Context allows it.
 5. Use walls, ceiling and trees: a slow wash or gobo on a surface makes the room part of the rig.
 6. Patience: showing a third of the rig first makes the rest feel like more lights arriving.
 

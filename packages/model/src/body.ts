@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { guessType, modelKey, type FixtureType } from './fixture-type.ts'
-import type { Fixture, Notes } from './schema.ts'
+import type { Fixture, AiContext } from './schema.ts'
 
 /**
- * What a light is built like, and what the values of its other channels do. SoundSwitch knows neither, so both come from the notes on the
+ * What a light is built like, and what the values of its other channels do. SoundSwitch knows neither, so both come from the AI Context of the
  * model, with a usual light of its kind until then. They decide the pictures and the 3D view and tell agents what values do; no light gets them.
  */
 export const HOUSINGS = ['black', 'grey', 'silver', 'white'] as const
@@ -58,13 +58,13 @@ const USUAL: Record<FixtureType, Partial<FullBody>> = {
   smoke: { width: 26, height: 22, depth: 38, columns: 3, rows: 2, beamAngle: 40, watts: 30 },
   other: {},
 }
-export const typeFor = (f: Fixture, notes: Pick<Notes, 'fixtures'>): FixtureType => notes.fixtures[f.id]?.type ?? guessType(f)
+export const typeFor = (f: Fixture, context: Pick<AiContext, 'fixtures'>): FixtureType => context.fixtures[f.id]?.type ?? guessType(f)
 export function usualBody(f: Fixture, type: FixtureType): FullBody {
   const watts = /(\d{2,4})\s*w\b/i.exec(`${f.profile} ${f.name}`)?.[1], white = channelUses(f, undefined).some((x) => x.use.does === 'white')
   return { ...BASE, ...USUAL[type], ...(watts ? { watts: Math.min(3000, Number(watts)) } : {}), ...(white && (USUAL[type].rows ?? 1) > 3 ? { whiteRows: 2 } : {}) }
 }
-export function bodyOf(f: Fixture, notes: Pick<Notes, 'fixtures' | 'models'>): FullBody {
-  const usual = usualBody(f, typeFor(f, notes)), body = { ...usual, ...notes.models[modelKey(f)]?.body }
+export function bodyOf(f: Fixture, context: Pick<AiContext, 'fixtures' | 'models'>): FullBody {
+  const usual = usualBody(f, typeFor(f, context)), body = { ...usual, ...context.models[modelKey(f)]?.body }
   return { ...body, whiteRows: Math.min(body.whiteRows, body.rows), wideAngle: body.wideAngle || Math.min(170, body.beamAngle * 3) }
 }
 
@@ -96,8 +96,8 @@ export const USUAL_RANGES: Record<Use, ChannelRange[]> = {
   program: [off(9), { from: 10, to: 255, program: 'rainbow' }], 'program-speed': [over(0, 255, 0, 100)],
 }
 /** The other channels of a light with what each does, as the user said or by its name. */
-export function channelUses(f: Fixture, notes: Pick<Notes, 'models'> | undefined): { name: string; channel: number; use: ChannelUse; guessed: boolean }[] {
-  const said = notes?.models[modelKey(f)]?.channels
+export function channelUses(f: Fixture, context: Pick<AiContext, 'models'> | undefined): { name: string; channel: number; use: ChannelUse; guessed: boolean }[] {
+  const said = context?.models[modelKey(f)]?.channels
   return f.attributes.map((a) => ({ ...a, use: said?.[a.name] ?? { does: guessUse(a.name) }, guessed: !said?.[a.name] }))
 }
 export interface Reading { range: ChannelRange | undefined; off: boolean; level: number; spin: number }

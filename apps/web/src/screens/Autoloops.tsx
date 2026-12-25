@@ -17,7 +17,7 @@ export function Autoloops({ project, whole, buttons, save, open, setOpen }: Scre
   const banks = project.banks.banks
   const [at, pick] = useBank('autoloops', banks.length)
   const order = banks.flatMap((b) => b.loops), nameOf = (id: string) => project.autoloops.find((l) => l.id === id)?.name ?? ''
-  const shown = (id: string) => `${nameOf(id)} ${project.autoloops.find((l) => l.id === id)?.about?.note ?? ''}`.toLowerCase().includes(query.toLowerCase())
+  const shown = (id: string) => `${nameOf(id)} ${project.autoloops.find((l) => l.id === id)?.about?.context ?? ''}`.toLowerCase().includes(query.toLowerCase())
   const sel = useSelection(order, order.filter(shown))
   const editing = project.autoloops.find((l) => l.id === open)
   if (editing) return <LoopEditor key={editing.id} whole={whole} project={project} save={save} loop={editing} onBack={() => setOpen()} />
@@ -31,7 +31,7 @@ export function Autoloops({ project, whole, buttons, save, open, setOpen }: Scre
     const names = copyNames(sel.ids.map(nameOf), project.autoloops.map((l) => l.name)), taken = [...ids]
     return save({ autoloops: sel.ids.map((old, i) => { const { slot: _s, ...rest } = project.autoloops.find((l) => l.id === old)!, id = slug(names[i]!, taken); taken.push(id); return { ...rest, id, name: names[i]!, bank: banks.find((b) => b.loops.includes(old))!.number } }) }, { quiet: true })
   }
-  const search = <input type="search" placeholder="Find by name or note" aria-label="Find a loop" value={query} onChange={(e) => setQuery(e.target.value)} />
+  const search = <input type="search" placeholder="Find by name or AI Context" aria-label="Find a loop" value={query} onChange={(e) => setQuery(e.target.value)} />
   const stop = () => { setDrag(undefined); setSpot(undefined); setOverBank(undefined) }
 
   // Dropping on a pad gives the loop that place in the bank; dropping on another bank's tab sends it there. A full bank asks what to switch with.
@@ -84,9 +84,9 @@ export function Autoloops({ project, whole, buttons, save, open, setOpen }: Scre
             onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', l.name); setDrag(id) }} onDragEnd={stop}
             onDragOver={(e) => { if (drag) { e.preventDefault(); setSpot(i) } }} onDrop={(e) => onPad(e, i)}>
             {sel.box(id, l.name)}<PadColour name={l.name} colour={buttons[id]} onClick={() => setPainting(id)} />
-            <button className="plain loop" title={l.about?.note} aria-label={`${l.name} ${l.lengthBeats / 4} bars, pad ${i + 1}`} onClick={(e) => sel.press(e, id, () => setOpen(id))}><small>{i + 1}</small><b><span data-morph={id}>{l.name}</span></b><em>{l.lengthBeats / 4} bars</em><Thumb loop={l} /></button>
+            <button className="plain loop" title={l.about?.context} aria-label={`${l.name} ${l.lengthBeats / 4} bars, pad ${i + 1}`} onClick={(e) => sel.press(e, id, () => setOpen(id))}><small>{i + 1}</small><b><span data-morph={id}>{l.name}</span></b><em>{l.lengthBeats / 4} bars</em><Thumb loop={l} /></button>
             <Menu label={`Actions for ${l.name}`}>
-              <button onClick={() => setAbout(l)}>Name and notes</button>
+              <button onClick={() => setAbout(l)}>Name and AI Context</button>
               <button onClick={() => setPainting(id)}>Button colour</button>
               <button disabled={full} onClick={() => duplicate(l, bank)}>Duplicate</button>
               <button disabled={i === 0} onClick={() => save({ move: [{ loop: id, bank: bank.number, position: i }] })}>Move earlier</button>
@@ -98,7 +98,7 @@ export function Autoloops({ project, whole, buttons, save, open, setOpen }: Scre
         )
       })}</Pads>}
       {switching && target && from && <SwitchDialog name={nameOf(switching.loop)} bank={target.name} home={`pad ${from.loops.indexOf(switching.loop) + 1} of ${from.name}`} pads={target.loops.map((id, i) => ({ id, name: nameOf(id), pad: i + 1 }))} pick={(id) => switchWith(switching.loop, id)} close={() => setSwitching(undefined)} />}
-      {about && <AboutDialog what="loop" name={about.name} note={about.about?.note ?? ''} close={() => setAbout(undefined)} onSave={(name, note) => void save({ ...(name !== about.name ? { rename: { [about.id]: name } } : {}), notesOn: { [about.id]: note } })} />}
+      {about && <AboutDialog what="loop" id={about.id} name={about.name} context={about.about?.context ?? ''} close={() => setAbout(undefined)} onSave={(name, context) => void save({ ...(name !== about.name ? { rename: { [about.id]: name } } : {}), contextOn: { [about.id]: context } })} />}
       {painting && <ButtonColourDialog ids={[painting]} project={project} shown={buttons} save={save} close={() => setPainting(undefined)} />}
       {query && bank && !bank.loops.some(shown) && <p className="hint">No loop in {bank.name} matches "{query}". <Icon name="chevron" />Try another bank.</p>}
     </Page>

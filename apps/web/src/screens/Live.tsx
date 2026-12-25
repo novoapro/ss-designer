@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent } from 'react'
-import { carries, evenTurn, holderOf, nearHolder, newObject, OBJECTS, placesOf, putLight, roomOf, spotsOf, stackLight, type ObjectKind, type Room, type RoomObject, type Shift } from '../../../../packages/model/src/room.ts'
+import { carries, evenTurn, holderOf, nearHolder, newObject, OBJECT_COLOURS, OBJECTS, placesOf, putLight, roomOf, spotsOf, stackLight, type ObjectKind, type Room, type RoomObject, type Shift } from '../../../../packages/model/src/room.ts'
 import { headSetup } from '../../../../packages/model/src/direction.ts'
-import type { Notes } from '../api'
+import { contextOf, roomContext } from '../../../../packages/model/src/context.ts'
+import { roomText } from '../../../../packages/model/src/room-text.ts'
+import { AiContextField } from '../ai-context'
+import type { AiContext, Project } from '../api'
 import { barBeat } from '../editor/model'
 import RoomView, { OPTIONS, VIEWS, type Moved } from '../live/RoomView'
 import type { Options, Picked, ViewName } from '../live/engine'
@@ -13,13 +16,13 @@ const OBJECT_NAMES: Record<ObjectKind, string> = { booth: 'DJ booth', stage: 'St
 const KEPT = 'ssd-live-options'
 const remembered = (): Partial<Options> => { try { const { haze, daylight, crowd } = JSON.parse(localStorage.getItem(KEPT) ?? '{}') as Partial<Options>; return { ...(haze === undefined ? {} : { haze }), ...(daylight === undefined ? {} : { daylight }), ...(crowd === undefined ? {} : { crowd }) } } catch { return {} } }
 
-const opposite = (m: 'hanging' | 'standing') => (m === 'standing' ? 'hanging' as const : 'standing' as const), sideOf = (n: Notes, id: string) => n.fixtures[id]?.mount ?? 'hanging'
+const opposite = (m: 'hanging' | 'standing') => (m === 'standing' ? 'hanging' as const : 'standing' as const), sideOf = (n: AiContext, id: string) => n.fixtures[id]?.mount ?? 'hanging'
 
 export function Live({ project, save, item }: ScreenProps & { item: string | undefined }) {
   const [show] = useState(() => new LiveShow(project)), [view, setView] = useState<{ name: ViewName }>({ name: 'front' }), [options, setOptions] = useState<Options>(() => ({ ...OPTIONS, ...remembered(), flash: false })), [arranging, setArranging] = useState(false), [list, setList] = useState<'loops' | 'looks'>('loops')
-  const [notes, setNotes] = useState<Notes>(project.notes), dirty = JSON.stringify(notes) !== JSON.stringify(project.notes), [chosen, setChosen] = useState<Picked>(), [step, setStep] = useState(0.05)
+  const [context, setContext] = useState<AiContext>(project.context), dirty = JSON.stringify(context) !== JSON.stringify(project.context), [chosen, setChosen] = useState<Picked>(), [step, setStep] = useState(0.05)
   useUnsaved(dirty); useSyncExternalStore(show.subscribe, show.stamp)
-  const venue = project.venue, shown = useMemo(() => ({ ...project, notes }), [project, notes]), room = useMemo(() => roomOf(notes, venue.id, venue.fixtures), [notes, venue])
+  const venue = project.venue, shown = useMemo(() => ({ ...project, context }), [project, context]), room = useMemo(() => roomOf(context, venue.id, venue.fixtures), [context, venue])
   useEffect(() => { show.use(shown) }, [show, shown])
   useEffect(() => () => show.stop(), [show])
   useEffect(() => { const l = project.autoloops.find((x) => x.id === item); if (l) show.choose(l) }, [show, item])
@@ -35,12 +38,12 @@ export function Live({ project, save, item }: ScreenProps & { item: string | und
   useEffect(() => { const f = (e: KeyboardEvent) => keys.current(e); addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [])
 
   // ---- Arranging
-  const places = useMemo(() => placesOf(venue.fixtures, notes, room), [venue, notes, room])
-  const setRoom = (next: Partial<Room>) => setNotes((n) => ({ ...n, rooms: { ...n.rooms, [venue.id]: { ...roomOf(n, venue.id, venue.fixtures), ...next } } }))
+  const places = useMemo(() => placesOf(venue.fixtures, context, room), [venue, context, room])
+  const setRoom = (next: Partial<Room>) => setContext((n) => ({ ...n, rooms: { ...n.rooms, [venue.id]: { ...roomOf(n, venue.id, venue.fixtures), ...next } } }))
   const setObject = (id: string, part: object) => setRoom({ objects: room.objects.map((o) => (o.id === id ? { ...o, ...part } : o)) })
-  const setLight = (id: string, part: Notes['fixtures'][string]) => setNotes((n) => ({ ...n, fixtures: { ...n.fixtures, [id]: { ...n.fixtures[id], ...part } } }))
+  const setLight = (id: string, part: AiContext['fixtures'][string]) => setContext((n) => ({ ...n, fixtures: { ...n.fixtures, [id]: { ...n.fixtures[id], ...part } } }))
   /** Takes it off when there is no `to`; it then goes to `at`, or to a free spot in front of where it was. */
-  const putOn = (id: string, to: string | undefined, index?: number, at?: object) => setNotes((n) => {
+  const putOn = (id: string, to: string | undefined, index?: number, at?: object) => setContext((n) => {
     const fixtures = venue.fixtures, r = roomOf(n, venue.id, fixtures), next = putLight(r, id, to, fixtures, n, index), { place, ...rest } = n.fixtures[id] ?? {}, now = placesOf(fixtures, n, r), { z, turn, tilt } = now.get(id)!, same = to !== undefined && holderOf(r, id)?.id === to
     let { x, y } = now.get(id)!
     if (!to && !at) { y = Math.round((y + 0.7) * 100) / 100; for (let i = 0; i < 100 && [...now].some(([k, o]) => k !== id && Math.hypot(o.x - x, o.y - y) < 0.5); i++) x = Math.round((x < 49 ? x + 0.55 : -49) * 100) / 100 }
@@ -48,19 +51,19 @@ export function Live({ project, save, item }: ScreenProps & { item: string | und
     return { ...n, rooms: { ...n.rooms, [venue.id]: next }, fixtures: { ...n.fixtures, [id]: { ...rest, ...kept } } }
   })
   /** Under the bar or on top of it. Of two that share a spot, the other one changes sides. */
-  const setMount = (id: string, mount: 'hanging' | 'standing') => setNotes((n) => {
+  const setMount = (id: string, mount: 'hanging' | 'standing') => setContext((n) => {
     const r = roomOf(n, venue.id, venue.fixtures), on = holderOf(r, id), other = on && spotsOf(on).find((x) => x.includes(id))!.find((x) => x !== id)
     return { ...n, rooms: { ...n.rooms, [venue.id]: r }, fixtures: { ...n.fixtures, [id]: { ...n.fixtures[id], mount }, ...(other ? { [other]: { ...n.fixtures[other], mount: opposite(mount) } } : {}) } }
   })
   /** Right above the other light, or below it when that one is on top. */
-  const stack = (id: string, host: string) => setNotes((n) => { const { place: _p, ...rest } = n.fixtures[id] ?? {}; return { ...n, rooms: { ...n.rooms, [venue.id]: stackLight(roomOf(n, venue.id, venue.fixtures), id, host, venue.fixtures, n) }, fixtures: { ...n.fixtures, [host]: { ...n.fixtures[host], mount: sideOf(n, host) }, [id]: { ...rest, mount: opposite(sideOf(n, host)) } } } })
+  const stack = (id: string, host: string) => setContext((n) => { const { place: _p, ...rest } = n.fixtures[id] ?? {}; return { ...n, rooms: { ...n.rooms, [venue.id]: stackLight(roomOf(n, venue.id, venue.fixtures), id, host, venue.fixtures, n) }, fixtures: { ...n.fixtures, [host]: { ...n.fixtures[host], mount: sideOf(n, host) }, [id]: { ...rest, mount: opposite(sideOf(n, host)) } } } })
   const placeOf = (p: Picked) => (p.kind === 'light' ? places.get(p.id) : room.objects.find((o) => o.id === p.id))
   const inside = (m: Moved): Moved => { const c = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)); return { ...(m.x === undefined ? {} : { x: c(m.x, -50, 50) }), ...(m.y === undefined ? {} : { y: c(m.y, -20, 100) }), ...(m.z === undefined ? {} : { z: c(m.z, 0, 30) }) } }
   const setPlace = (id: string, part: { turn?: number; tilt?: number } & Moved) => { const { x, y, z, turn, tilt } = places.get(id)!, moves = venue.fixtures.find((f) => f.id === id)!.capabilities.position, on = holderOf(room, id), all = { x, y, z, ...(moves ? {} : { turn, tilt }), ...part }; setLight(id, { place: { ...all, ...(on && all.turn !== undefined ? { turn: evenTurn(all.turn - (on.turn ?? 0)) } : {}) } }) }
   const move = (p: Picked, to: Moved) => { if (p.kind === 'object') return setObject(p.id, inside(to))
     const on = holderOf(room, p.id), at = { ...places.get(p.id)!, ...inside(to) }, near = nearHolder(room, at)
     // Along the bar changes the order, up or down the side of the bar; away from it takes the light off, and near one puts it on.
-    if (to.z !== undefined) { if (!on) setPlace(p.id, inside(to)); else { const side = to.z > (on.kind === 'truss' ? on.z + Math.max(on.height, on.depth) / 2 : on.z + on.height) ? 'standing' : 'hanging'; if (side !== sideOf(notes, p.id)) setMount(p.id, side) } } else if (near) { const bar = room.objects.find((o) => o.id === near.id)!, spots = seats(bar), n = spots.length + (on === bar ? 0 : 1), index = Math.min(n - 1, Math.max(0, Math.floor(near.along * n))); if (on !== bar || spotAt(bar, p.id) !== index) putOn(p.id, near.id, index) }
+    if (to.z !== undefined) { if (!on) setPlace(p.id, inside(to)); else { const side = to.z > (on.kind === 'truss' ? on.z + Math.max(on.height, on.depth) / 2 : on.z + on.height) ? 'standing' : 'hanging'; if (side !== sideOf(context, p.id)) setMount(p.id, side) } } else if (near) { const bar = room.objects.find((o) => o.id === near.id)!, spots = seats(bar), n = spots.length + (on === bar ? 0 : 1), index = Math.min(n - 1, Math.max(0, Math.floor(near.along * n))); if (on !== bar || spotAt(bar, p.id) !== index) putOn(p.id, near.id, index) }
     else if (on) putOn(p.id, undefined, undefined, inside(to)); else setPlace(p.id, inside(to))
   }
   /** Bit by bit from where it is. On a bar x is along it, y to its front and z up. */
@@ -82,7 +85,7 @@ export function Live({ project, save, item }: ScreenProps & { item: string | und
   return (
     <main className="view live">
       <header className="toolbar"><h1>{arranging ? 'Arrange the room' : 'Live show'}</h1><p className="muted">{arranging ? 'Drag things where they stand; Shift changes the height. Lights move with the truss or T-stand they are on' : 'Play loops and looks in your room, before the real lights do'}</p>{dirty && <span className="tag">Not saved</span>}<span className="grow" />
-        {arranging ? <><button onClick={() => { setNotes(project.notes); arrange(false) }}>{dirty ? 'Discard' : 'Close'}</button><button className="primary" disabled={!dirty} onClick={async () => { const done = await save({ notes }, { keep: true }); if (done) setNotes(done.project.notes) }}>Save</button></> : <button onClick={() => arrange(true)}><Icon name="positions" />Arrange the room</button>}</header>
+        {arranging ? <><button onClick={() => { setContext(project.context); arrange(false) }}>{dirty ? 'Discard' : 'Close'}</button><button className="primary" disabled={!dirty} onClick={async () => { const done = await save({ context }, { keep: true }); if (done) setContext(done.project.context) }}>Save</button></> : <button onClick={() => arrange(true)}><Icon name="positions" />Arrange the room</button>}</header>
       <div className="with-side">
         <div className="live-stage">
           <RoomView project={shown} room={room} source={show} options={arranging ? { ...options, daylight: Math.max(0.55, options.daylight), haze: Math.min(0.25, options.haze) } : options} view={view.name} {...(arranging ? { edit: { chosen, choose: setChosen, placeOf, move } } : {})}>
@@ -90,7 +93,7 @@ export function Live({ project, save, item }: ScreenProps & { item: string | und
           </RoomView>
           <Transport show={show} />
         </div>
-        <aside>{arranging ? <Arrange {...{ venue, notes, room, places, chosen, setChosen, setRoom, setObject, setPlace, setLight, putOn, setMount, stack, seats, drop, add, step, setStep, nudge, setShift }} /> : <section className="live-side">
+        <aside>{arranging ? <Arrange shown={shown} saved={project} {...{ venue, context, room, places, chosen, setChosen, setRoom, setObject, setPlace, setLight, putOn, setMount, stack, seats, drop, add, step, setStep, nudge, setShift }} /> : <section className="live-side">
           <div className="segments two" role="group" aria-label="What to play">{([['loops', 'Autoloops'], ['looks', 'Static looks']] as const).map(([v, t]) => <button key={v} aria-pressed={list === v} onClick={() => setList(v)}>{t}{v === 'looks' && show.looks.length > 0 && <em> {show.looks.length} on</em>}</button>)}</div>
           {list === 'loops' ? <Loops show={show} project={project} /> : <LooksOn show={show} project={project} />}
           <details className="live-settings"><summary>Haze, room light and strobes</summary>
@@ -128,22 +131,23 @@ function Progress({ show }: { show: LiveShow }) {
 function Loops({ show, project }: { show: LiveShow; project: ScreenProps['project'] }) {
   const banks = project.banks.banks, [at, setAt] = useState(() => Math.max(0, banks.findIndex((b) => show.loop && b.loops.includes(show.loop.id)))), all = useMemo(() => new Map(project.autoloops.map((l) => [l.id, l])), [project])
   return <><div className="tabs">{banks.map((b, i) => <button key={b.number} aria-pressed={i === at} title={b.name} onClick={() => setAt(i)}>{b.name}</button>)}</div>
-    <div className="cueing">{banks[at]?.loops.map((id) => { const l = all.get(id); return l && <button key={id} aria-pressed={show.loop === l} className={show.next === l ? 'next' : ''} title={l.about?.note} onClick={() => show.choose(l)}><b>{l.name}</b><Thumb loop={l} /></button> })}</div></>
+    <div className="cueing">{banks[at]?.loops.map((id) => { const l = all.get(id); return l && <button key={id} aria-pressed={show.loop === l} className={show.next === l ? 'next' : ''} title={l.about?.context} onClick={() => show.choose(l)}><b>{l.name}</b><Thumb loop={l} /></button> })}</div></>
 }
 function LooksOn({ show, project }: { show: LiveShow; project: ScreenProps['project'] }) {
   const looks = project.staticLooks.filter((l) => l.fixtures.length)
   return <><div className="row between"><small>Looks lie over the loop and take over only what they set.</small>{show.looks.length > 0 && <button className="plain link" onClick={() => show.looks.forEach((id) => show.hold(id, false))}>All off</button>}</div>
-    <div className="cueing">{looks.map((l) => { const on = show.looks.includes(l.id); return <button key={l.id} aria-pressed={on} title={l.about?.note} onClick={() => show.hold(l.id, !on)}><b>{l.name}</b><small>{l.fixtures.length} {l.fixtures.length === 1 ? 'light' : 'lights'}</small></button> })}</div>{!looks.length && <p className="hint">No static looks yet.</p>}</>
+    <div className="cueing">{looks.map((l) => { const on = show.looks.includes(l.id); return <button key={l.id} aria-pressed={on} title={l.about?.context} onClick={() => show.hold(l.id, !on)}><b>{l.name}</b><small>{l.fixtures.length} {l.fixtures.length === 1 ? 'light' : 'lights'}</small></button> })}</div>{!looks.length && <p className="hint">No static looks yet.</p>}</>
 }
 
 interface ArrangeProps {
-  venue: ScreenProps['project']['venue']; notes: Notes; room: Room; places: ReturnType<typeof placesOf>; chosen: Picked | undefined; setChosen: (p: Picked | undefined) => void; setRoom: (r: Partial<Room>) => void; setObject: (id: string, part: object) => void
-  setPlace: (id: string, part: object) => void; setLight: (id: string, part: Notes['fixtures'][string]) => void; putOn: (light: string, to: string | undefined, index?: number) => void; setMount: (id: string, m: 'hanging' | 'standing') => void; stack: (id: string, host: string) => void; seats: (o: RoomObject) => string[][]; drop: (id: string) => void; add: (k: ObjectKind) => void
+  /** As it is on the screen, and as it was saved. */ shown: Project; saved: Project
+  venue: ScreenProps['project']['venue']; context: AiContext; room: Room; places: ReturnType<typeof placesOf>; chosen: Picked | undefined; setChosen: (p: Picked | undefined) => void; setRoom: (r: Partial<Room>) => void; setObject: (id: string, part: object) => void
+  setPlace: (id: string, part: object) => void; setLight: (id: string, part: AiContext['fixtures'][string]) => void; putOn: (light: string, to: string | undefined, index?: number) => void; setMount: (id: string, m: 'hanging' | 'standing') => void; stack: (id: string, host: string) => void; seats: (o: RoomObject) => string[][]; drop: (id: string) => void; add: (k: ObjectKind) => void
   step: number; setStep: (v: number) => void; nudge: (p: Picked, by: Moved) => void; setShift: (on: RoomObject, id: string, s: Shift) => void
 }
-function Arrange({ venue, notes, room, places, chosen, setChosen, setRoom, setObject, setPlace, setLight, putOn, setMount, stack, seats, drop, add, step, setStep, nudge, setShift }: ArrangeProps) {
-  const [dragged, setDragged] = useState<string>(), holders = room.objects.filter(carries), called = (o: RoomObject) => { const same = room.objects.filter((x) => x.kind === o.kind); return o.name || `${OBJECT_NAMES[o.kind]}${same.length > 1 ? ` ${same.indexOf(o) + 1}` : ''}` }, nameOf = (id: string) => { const f = venue.fixtures.find((x) => x.id === id); if (!f) return id; const name = fixtureLabel(f, notes); return venue.fixtures.some((x) => x !== f && fixtureLabel(x, notes) === name) ? `${name}, DMX ${f.dmx.start}` : name }
-  const light = chosen?.kind === 'light' ? venue.fixtures.find((f) => f.id === chosen.id) : undefined, thing = chosen?.kind === 'object' ? room.objects.find((o) => o.id === chosen.id) : undefined, at = light && places.get(light.id), on = light && holderOf(room, light.id), i1 = on ? seats(on).findIndex((x) => x.includes(light.id)) : -1, spot1 = on && seats(on)[i1], mate = spot1?.find((x) => x !== light!.id), head = light?.capabilities.position ? headSetup(venue, notes, light.id) : undefined
+function Arrange({ shown, saved, venue, context, room, places, chosen, setChosen, setRoom, setObject, setPlace, setLight, putOn, setMount, stack, seats, drop, add, step, setStep, nudge, setShift }: ArrangeProps) {
+  const [dragged, setDragged] = useState<string>(), holders = room.objects.filter(carries), called = (o: RoomObject) => { const same = room.objects.filter((x) => x.kind === o.kind); return o.name || `${OBJECT_NAMES[o.kind]}${same.length > 1 ? ` ${same.indexOf(o) + 1}` : ''}` }, nameOf = (id: string) => { const f = venue.fixtures.find((x) => x.id === id); if (!f) return id; const name = fixtureLabel(f, context); return venue.fixtures.some((x) => x !== f && fixtureLabel(x, context) === name) ? `${name}, DMX ${f.dmx.start}` : name }
+  const light = chosen?.kind === 'light' ? venue.fixtures.find((f) => f.id === chosen.id) : undefined, thing = chosen?.kind === 'object' ? room.objects.find((o) => o.id === chosen.id) : undefined, at = light && places.get(light.id), on = light && holderOf(room, light.id), i1 = on ? seats(on).findIndex((x) => x.includes(light.id)) : -1, spot1 = on && seats(on)[i1], mate = spot1?.find((x) => x !== light!.id), head = light?.capabilities.position ? headSetup(venue, context, light.id) : undefined
   const back = <button className="icon-button" aria-label="Done with this one" onClick={() => setChosen(undefined)}><Icon name="close" /></button>
   const pad = (bar = false) => <div className="field"><span>Move bit by bit</span><div className="nudge" role="group" aria-label="Move bit by bit">
     {([['Left', { x: -step }], ['Right', { x: step }], ['Back', { y: -step }], [bar ? 'Front' : 'Nearer', { y: step }], ['Down', { z: -step }], ['Up', { z: step }]] as [string, Moved][]).map(([t, by]) => <button key={t} aria-label={`${t} by ${Math.round(step * 100)} cm`} onClick={() => nudge(chosen!, by)}>{t}</button>)}
@@ -152,8 +156,8 @@ function Arrange({ venue, notes, room, places, chosen, setChosen, setRoom, setOb
   if (light && at) return <section className="panel" key={light.id}><header><h2>{nameOf(light.id)}</h2>{back}</header>
     <label className="field"><span>Where it is</span><select value={on?.id ?? ''} onChange={(e) => putOn(light.id, e.target.value || undefined)}><option value="">On its own</option>{holders.map((o) => <option key={o.id} value={o.id}>On: {called(o)}</option>)}</select></label>
     {on && spot1 ? <><div className="row between"><small>Spot {i1 + 1} of {seats(on).length} from the left</small><span className="row"><button disabled={i1 === 0} onClick={() => putOn(spot1[0]!, on.id, i1 - 1)}>Move left</button><button disabled={i1 === seats(on).length - 1} onClick={() => putOn(spot1[0]!, on.id, i1 + 1)}>Move right</button></span></div>
-      <div className="field"><span>Side of the bar</span><div className="segments two" role="group" aria-label="Side of the bar">{([['standing', 'On top'], ['hanging', 'Under it']] as const).map(([v, t]) => <button key={v} aria-pressed={sideOf(notes, light.id) === v} onClick={() => setMount(light.id, v)}>{t}</button>)}</div></div>
-      <label className="field"><span>Shares its spot with</span><select value={mate ?? ''} onChange={(e) => (e.target.value ? stack(light.id, e.target.value) : putOn(light.id, on.id, i1 + 1))}><option value="">No other light</option>{seats(on).filter((x) => x.length === 1 && x[0] !== light.id || x.includes(light.id) && x.length > 1).map((x) => x.find((id) => id !== light.id)!).map((id) => <option key={id} value={id}>{id === mate ? (sideOf(notes, id) === 'standing' ? 'Under: ' : 'Above: ') : sideOf(notes, id) === 'standing' ? 'Put under: ' : 'Put above: '}{nameOf(id)}</option>)}</select></label>
+      <div className="field"><span>Side of the bar</span><div className="segments two" role="group" aria-label="Side of the bar">{([['standing', 'On top'], ['hanging', 'Under it']] as const).map(([v, t]) => <button key={v} aria-pressed={sideOf(context, light.id) === v} onClick={() => setMount(light.id, v)}>{t}</button>)}</div></div>
+      <label className="field"><span>Shares its spot with</span><select value={mate ?? ''} onChange={(e) => (e.target.value ? stack(light.id, e.target.value) : putOn(light.id, on.id, i1 + 1))}><option value="">No other light</option>{seats(on).filter((x) => x.length === 1 && x[0] !== light.id || x.includes(light.id) && x.length > 1).map((x) => x.find((id) => id !== light.id)!).map((id) => <option key={id} value={id}>{id === mate ? (sideOf(context, id) === 'standing' ? 'Under: ' : 'Above: ') : sideOf(context, id) === 'standing' ? 'Put under: ' : 'Put above: '}{nameOf(id)}</option>)}</select></label>
       {pad(true)}
       <div className="three">{([['along', 'To the right', 30], ['out', 'To the front', 5], ['up', 'Up', 5]] as const).map(([k, t, most]) => <Num key={k} label={t} unit="m" value={on.shifts?.[light.id]?.[k] ?? 0} min={-most} max={most} step={0.01} onChange={(v) => setShift(on, light.id, { ...on.shifts?.[light.id], [k]: v })} />)}</div>
       {on.shifts?.[light.id] && <button className="plain link" onClick={() => setShift(on, light.id, {})}>Back to its even spot</button>}
@@ -166,7 +170,7 @@ function Arrange({ venue, notes, room, places, chosen, setChosen, setRoom, setOb
     {carries(thing) && <><h3>Lights on it, left to right</h3>
       <ol className="arrange-list held" aria-label="Lights on it">{seats(thing).flatMap((pair, i, list) => pair.map((id, k) => <li key={id} draggable className={`${dragged === id ? 'dragging' : ''} ${k ? 'second' : ''}`} onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', nameOf(id)); setDragged(id) }} onDragEnd={() => setDragged(undefined)} onDragOver={(e) => { if (dragged) e.preventDefault() }} onDrop={(e) => { e.preventDefault(); if (dragged && dragged !== id) putOn(dragged, thing.id, i); setDragged(undefined) }}>
         <button className="plain" onClick={() => setChosen({ kind: 'light', id })}><b>{nameOf(id)}</b></button>
-        <button className="plain side" title="Change the side of the bar" aria-label={`${nameOf(id)} is ${sideOf(notes, id) === 'standing' ? 'on top' : 'under the bar'}, change`} onClick={() => setMount(id, opposite(sideOf(notes, id)))}>{sideOf(notes, id) === 'standing' ? 'on top' : 'under'}</button>
+        <button className="plain side" title="Change the side of the bar" aria-label={`${nameOf(id)} is ${sideOf(context, id) === 'standing' ? 'on top' : 'under the bar'}, change`} onClick={() => setMount(id, opposite(sideOf(context, id)))}>{sideOf(context, id) === 'standing' ? 'on top' : 'under'}</button>
         {!k && <><button className="icon-button up" title="Move left" aria-label={`Move ${nameOf(id)} left`} disabled={i === 0} onClick={() => putOn(id, thing.id, i - 1)}><Icon name="chevron" /></button><button className="icon-button down" title="Move right" aria-label={`Move ${nameOf(id)} right`} disabled={i === list.length - 1} onClick={() => putOn(id, thing.id, i + 1)}><Icon name="chevron" /></button></>}<button className="icon-button" title="Take it off" aria-label={`Take ${nameOf(id)} off`} onClick={() => putOn(id, undefined)}><Icon name="close" /></button></li>))}</ol>
       {seats(thing).length ? <p className="muted">Click a light to move it along the bar, or to put it right above or below another one.</p> : <p className="hint">Nothing on it yet. Choose lights below.</p>}
       {venue.fixtures.some((f) => holderOf(room, f.id) !== thing) && <><div className="row between"><h3>Put on it</h3><button className="plain link" onClick={() => venue.fixtures.filter((f) => holderOf(room, f.id) !== thing).forEach((f) => putOn(f.id, thing.id))}>All of them</button></div>
@@ -175,10 +179,14 @@ function Arrange({ venue, notes, room, places, chosen, setChosen, setRoom, setOb
     {spot(thing, (p) => setObject(thing.id, p), 'Height of its underside')}
     <div className="pair"><Num label="Width" unit="m" value={thing.width} min={0.05} max={60} step={0.1} onChange={(width) => setObject(thing.id, { width })} /><Num label="Depth" unit="m" value={thing.depth} min={0.05} max={60} step={0.1} onChange={(depth) => setObject(thing.id, { depth })} /></div>
     <div className="pair"><Num label="Tall" unit="m" value={thing.height} min={0.05} max={30} step={0.1} onChange={(height) => setObject(thing.id, { height })} /><Num label="Turned" unit="°" value={thing.turn ?? 0} min={-180} max={180} step={1} onChange={(turn) => setObject(thing.id, { turn })} /></div>
+    <div className="field"><span>Colour</span><span className="row"><input type="color" aria-label="Colour" value={(thing.colour ?? OBJECT_COLOURS[thing.kind]).toLowerCase()} onChange={(e) => setObject(thing.id, { colour: e.target.value.toUpperCase() })} />{thing.colour ? <button className="plain link" onClick={() => setObject(thing.id, { colour: undefined })}>Back to the usual colour</button> : <small>The usual one</small>}</span></div>
+    <AiContextField label="AI Context" value={thing.context ?? ''} placeholder={thing.kind === 'crowd' ? 'Guests sit here until ten. Nothing in their faces.' : 'What to keep in mind about it'} onChange={(v) => setObject(thing.id, { context: v || undefined })} hint="Agents read this with where it is and how big it is. It is never sent to SoundSwitch." />
     <button className="danger" onClick={() => drop(thing.id)}><Icon name="trash" />Remove</button></section>
   return <section className="panel"><header><h2>The room</h2><Menu label="Add something to the room" text="Add">{OBJECTS.map((k) => <button key={k} onClick={() => add(k)}>{OBJECT_NAMES[k]}</button>)}</Menu></header>
     <div className="pair"><Num label="Room width" unit="m" value={room.width} min={2} max={60} step={0.5} onChange={(width) => setRoom({ width })} /><Num label="Room depth" unit="m" value={room.depth} min={2} max={80} step={0.5} onChange={(depth) => setRoom({ depth })} /></div>
     <Num label="Ceiling height" unit="m" value={room.height} min={2} max={25} step={0.1} onChange={(height) => setRoom({ height })} /><label className="check"><input type="checkbox" checked={!!room.open} onChange={(e) => setRoom({ open: e.target.checked })} />Outdoors, without walls and ceiling</label>
-    <h3>Lights</h3><ul className="arrange-list">{venue.fixtures.map((f) => <li key={f.id}><button className="plain" onClick={() => setChosen({ kind: 'light', id: f.id })}><b>{nameOf(f.id)}</b><small>{holderOf(room, f.id) ? `on ${called(holderOf(room, f.id)!)}` : notes.fixtures[f.id]?.place ? 'on its own' : 'place assumed'}</small></button></li>)}</ul>
+    <AiContextField about={roomContext(venue.id)} label="AI Context of the room" value={room.context ?? ''} edited={contextOf(shown, roomContext(venue.id)) !== contextOf(saved, roomContext(venue.id))} placeholder="The white wall on the left takes light well. Keep beams off the mirror behind the bar." onChange={(v) => setRoom({ context: v || undefined })} hint="What to take into consideration in this room. Agents read it with where everything is and how far apart." />
+    <details className="told"><summary>What agents are told about this room</summary><pre>{roomText(shown, venue.id).join('\n')}</pre></details>
+    <h3>Lights</h3><ul className="arrange-list">{venue.fixtures.map((f) => <li key={f.id}><button className="plain" onClick={() => setChosen({ kind: 'light', id: f.id })}><b>{nameOf(f.id)}</b><small>{holderOf(room, f.id) ? `on ${called(holderOf(room, f.id)!)}` : context.fixtures[f.id]?.place ? 'on its own' : 'place assumed'}</small></button></li>)}</ul>
     <h3>Things</h3><ul className="arrange-list">{room.objects.map((o) => <li key={o.id}><button className="plain" onClick={() => setChosen({ kind: 'object', id: o.id })}><b>{called(o)}</b><small>{carries(o) ? `${seats(o).flat().length} ${seats(o).flat().length === 1 ? 'light' : 'lights'}` : `${o.width} x ${o.depth} m`}</small></button></li>)}</ul></section>
 }

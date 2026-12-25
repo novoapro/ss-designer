@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { move } from './platform.ts'
 
-/** Inside a project's own folder: pictures and PDFs of fixture manuals. A file never changes once stored, so undo can always bring its note back. */
+/** Inside a project's own folder: pictures and PDFs of fixture manuals. A file never changes once stored, so undo can always bring its place in the AI Context back. */
 export const MANUALS = 'manuals'
 
 const starts = (b: Uint8Array, text: string, at = 0) => [...text].every((c, i) => b[at + i] === c.charCodeAt(0))

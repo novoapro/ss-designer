@@ -1,6 +1,6 @@
 import { PART_NAMES, PARTS, said, seen, tidyExtra, type Extra, type Part } from '../../../packages/model/src/extra.ts'
 import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import type { Autoloop, Changes, Fixture, Issue, Loaded, Notes, Project } from './api'
+import type { Autoloop, Changes, Fixture, Issue, Loaded, AiContext, Project } from './api'
 import { ask } from './dialog'
 import { strip } from './editor/model'
 import { Palette } from './palette'
@@ -18,12 +18,12 @@ const ICONS = {
 export type IconName = keyof typeof ICONS
 export const Icon = ({ name }: { name: IconName }) => <svg className="icon" viewBox="0 0 24 24" aria-hidden><path d={ICONS[name]} /></svg>
 
-export const fixtureLabel = (f: Fixture, notes: Notes) => notes.fixtures[f.id]?.label || f.name.replace(/ MJ-OS-016 Moving Head Light| - 960 LEDs Stage Light And Strobe/, '')
+export const fixtureLabel = (f: Fixture, context: AiContext) => context.fixtures[f.id]?.label || f.name.replace(/ MJ-OS-016 Moving Head Light| - 960 LEDs Stage Light And Strobe/, '')
 /** Says on a light's card which group it is in, and with what else. Nothing for a light without a group. */
-export function InGroup({ project: { venue, notes }, id }: { project: Project; id: string }) {
+export function InGroup({ project: { venue, context }, id }: { project: Project; id: string }) {
   const around = groupsOf(venue, id), g = around[0]
   if (!g) return null
-  const others = g.members.filter((m) => m !== id).map((m) => { const f = venue.fixtures.find((x) => x.id === m); return f ? fixtureLabel(f, notes) : venue.groups!.find((x) => x.id === m)!.name })
+  const others = g.members.filter((m) => m !== id).map((m) => { const f = venue.fixtures.find((x) => x.id === m); return f ? fixtureLabel(f, context) : venue.groups!.find((x) => x.id === m)!.name })
   return <span className="in-group" title={`In ${around.map((x) => x.name).join(', in ')}${others.length ? `, with ${others.join(', ')}` : ', on its own'}`}>{g.name}</span>
 }
 export const dmxRange = (f: Fixture) => (f.dmx.channels > 1 ? `${f.dmx.start}-${f.dmx.start + f.dmx.channels - 1}` : `${f.dmx.start}`)
@@ -57,12 +57,6 @@ export function Num({ label, value, onChange, min, max, step = 1, unit }: { labe
     if (Number.isFinite(v)) { const c = Math.min(max ?? v, Math.max(min ?? v, v)); last.current = c; onChange(c) }
   }} onBlur={() => setText(show(last.current))} /></label>
 }
-/** What a loop, look, position or cue is for. The same field everywhere, as agents read all four in the same way. */
-export const NoteField = ({ value, placeholder, onChange }: { value: string; placeholder: string; onChange: (v: string) => void }) => (
-  <label className="field"><span>Notes</span><textarea rows={3} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} /><small>What you are going for, what it looks like and when to use it. Agents start from this; it is never sent to SoundSwitch.</small></label>
-)
-/** The `about` of a loop or look with this note, to spread into it. */
-export const withNote = <T extends { note?: string | undefined }>(about: T | undefined, note: string) => ({ about: { ...about, note } as T })
 /** How far a slider is filled, for the style sheet. */
 export const fill = (value: number, max: number) => ({ '--fill': `${(value / max) * 100}%` }) as CSSProperties
 export const Slider = ({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) => (
@@ -72,7 +66,7 @@ export const Slider = ({ label, value, onChange }: { label: string; value: numbe
 /** The lights that have white, amber or UV, by channel, with what the channel is called when that says something else. */
 export type Parts = { part: Part; on: string }[]
 export const partsOf = (project: Project, lights: Fixture[]): Parts => PARTS.flatMap((part) => {
-  const on = new Set(lights.flatMap((f) => (f.colourExtras ?? []).filter((x) => x.part === part).map((x) => `${fixtureLabel(f, project.notes)}${x.name.toLowerCase() === part ? '' : ` (${x.name})`}`)))
+  const on = new Set(lights.flatMap((f) => (f.colourExtras ?? []).filter((x) => x.part === part).map((x) => `${fixtureLabel(f, project.context)}${x.name.toLowerCase() === part ? '' : ` (${x.name})`}`)))
   return on.size ? [{ part, on: [...on].join(', ') }] : []
 })
 

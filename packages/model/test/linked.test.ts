@@ -68,14 +68,14 @@ it('exports to a separate project without touching this one or calling it export
 
 it('never overwrites changes made in SoundSwitch without being told to', () => {
   const { project, ws } = setup(), id = ws.open(project)
-  rename(ws, id, 'Mine'); ws.apply(id, { learned: { 'fx-31': { note: 'Gobo: 86 star' } } })
+  rename(ws, id, 'Mine'); ws.apply(id, { learned: { 'fx-31': { context: 'Gobo: 86 star' } } })
   editOutside(project, 'Theirs')
   const outside = readTranslated(project)
   expect(ws.soundSwitch(id)!.changed).toBe(true)
   expect(() => ws.save(id)).toThrow(BlockedError)
   expect(sameFiles(readTranslated(project), outside)).toBe(true)
   ws.import(id, { 'autoloop:loop-001': 'soundswitch' })
-  expect([ws.load(id).autoloops[0]!.name, ws.load(id).notes.fixtures['fx-31']!.notes, ws.soundSwitch(id)!.changed]).toEqual(['Theirs', 'Gobo: 86 star', false])
+  expect([ws.load(id).autoloops[0]!.name, ws.load(id).context.fixtures['fx-31']!.context, ws.soundSwitch(id)!.changed]).toEqual(['Theirs', 'Gobo: 86 star', false])
   ws.undo(id)
   expect([ws.load(id).autoloops[0]!.name, ws.soundSwitch(id)!.changed]).toEqual(['Mine', true])
   const r = ws.save(id, { changed: true })

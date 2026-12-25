@@ -84,7 +84,7 @@ const PATHS: Record<Move['shape'], (a: number) => [number, number]> = {
  * The loop repeats, so before the first position it is still at the last one. How wide SoundSwitch draws a shape is an estimate.
  */
 export function headAt(project: Project, loop: Autoloop, fixture: string, beat: number): MotorAim | undefined {
-  const setup = headSetup(project.venue, project.notes, fixture), signs = motorSigns(setup, project.venue, fixture)
+  const setup = headSetup(project.venue, project.context, fixture), signs = motorSigns(setup, project.venue, fixture)
   const at = (id?: string): MotorAim | undefined => project.venue.positions.find((p) => p.id === id)?.aim.find((q) => q.fixture === fixture)
   const list = placesFor(project.venue, loop, fixture), i = list.findLastIndex((p) => p.beat <= beat)
   const now = at((list[i] ?? list.at(-1))?.position), before = at(list.at(i - 1)?.position) ?? now

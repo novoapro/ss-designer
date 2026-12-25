@@ -42,7 +42,7 @@ export function Timeline({ project, lit: asked, away: noKinds, tree, owners, isS
   const ppb = Math.max(0.5, (width - HEAD - 24) / length) * zoom, maxZoom = Math.max(16, length / 4)
 
   const groups = useMemo<Group[]>(() => {
-    const group = ({ target: f, inside }: Branch): Group => ({ id: f.id, title: f.members ? f.name : fixtureLabel(f as Fixture, project.notes), note: f.members ? `group of ${f.members.length}` : `DMX ${dmxRange(f as Fixture)}`, parents: groupsOf(project.venue, f.id).map((g) => g.id), inside: inside.map(group), kinds: kindsOf(f) })
+    const group = ({ target: f, inside }: Branch): Group => ({ id: f.id, title: f.members ? f.name : fixtureLabel(f as Fixture, project.context), note: f.members ? `group of ${f.members.length}` : `DMX ${dmxRange(f as Fixture)}`, parents: groupsOf(project.venue, f.id).map((g) => g.id), inside: inside.map(group), kinds: kindsOf(f) })
     return [{ id: 'main', inside: [], title: 'Main track', note: 'all fixtures', kinds: kindsOf() }, ...tree.map(group)]
   }, [project, tree])
 

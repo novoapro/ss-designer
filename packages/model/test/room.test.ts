@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { attributesAt, bodyOf, channelUses, DARK, effectsOf, guessUse, holderOf, loopSignal, modelKey, newObject, Notes, nearHolder, placesOf, programColour, PROGRAMS, putLight, rangeText, readChannel, readSource, Room, roomOf, spotsOf, stackLight, strobeOn, USES, USUAL_RANGES, withLook, type Autoloop, type Project } from './helpers.ts'
+import { attributesAt, bodyOf, channelUses, DARK, effectsOf, guessUse, holderOf, loopSignal, modelKey, newObject, AiContext, nearHolder, placesOf, programColour, PROGRAMS, putLight, rangeText, readChannel, readSource, Room, roomOf, spotsOf, stackLight, strobeOn, USES, USUAL_RANGES, withLook, type Autoloop, type Project } from './helpers.ts'
 import { festivalFiles, showFiles, tourFiles } from '../../../testkit/show.ts'
 
 const show = readSource(showFiles()).project, light = (p: Project, id: string) => p.venue.fixtures.find((f) => f.id === id)!
@@ -29,12 +29,12 @@ describe('what a light gets from a loop', () => {
 describe('what a channel does', () => {
   it('is known by its name, until the user says otherwise', () => {
     expect(['Gobo', 'Gobo Rotation', 'Prism', 'Inner White Strobe', 'Laser Colors', 'Motor Speed', 'Shoot', 'Reset'].map(guessUse)).toEqual(['gobo', 'gobo-turn', 'prism', 'white-strobe', 'laser', 'none', 'smoke', 'none'])
-    expect(effectsOf(head, show.notes, { Gobo: 40, Prism: 100 })).toMatchObject({ gobo: 'star', prism: { spin: 0 } })
-    expect(effectsOf(laser, show.notes, { 'Laser Colors': 0 }).laser).toBeUndefined()
-    const notes = { ...show.notes, models: { [modelKey(head)]: { channels: { Gobo: { does: 'gobo' as const, ranges: [{ from: 0, to: 99, picture: 'rings' as const, name: 'Tunnel' }] } } } } }
-    expect(effectsOf(head, notes, { Gobo: 40 }).gobo).toBe('rings')
-    expect(channelUses(head, notes).filter((x) => !x.guessed).map((x) => x.name)).toEqual(['Gobo'])
-    expect(rangeText(notes.models[modelKey(head)]!.channels.Gobo.ranges[0]!)).toBe('0-99 Tunnel, gobo rings')
+    expect(effectsOf(head, show.context, { Gobo: 40, Prism: 100 })).toMatchObject({ gobo: 'star', prism: { spin: 0 } })
+    expect(effectsOf(laser, show.context, { 'Laser Colors': 0 }).laser).toBeUndefined()
+    const context = { ...show.context, models: { [modelKey(head)]: { channels: { Gobo: { does: 'gobo' as const, ranges: [{ from: 0, to: 99, picture: 'rings' as const, name: 'Tunnel' }] } } } } }
+    expect(effectsOf(head, context, { Gobo: 40 }).gobo).toBe('rings')
+    expect(channelUses(head, context).filter((x) => !x.guessed).map((x) => x.name)).toEqual(['Gobo'])
+    expect(rangeText(context.models[modelKey(head)]!.channels.Gobo.ranges[0]!)).toBe('0-99 Tunnel, gobo rings')
   })
   it('runs evenly over a range, and every usual kind covers its values without overlap', () => {
     const use = { does: 'white' as const, ranges: [{ from: 100, to: 200, level: { start: 0, end: 50 } }] }
@@ -54,50 +54,50 @@ describe('what a channel does', () => {
 describe('the room', () => {
   it('has a place for every light inside it, in rigs of any size', () => {
     for (const files of [showFiles(), tourFiles(), festivalFiles()]) {
-      const { venue, notes } = readSource(files).project, room = roomOf(notes, venue.id, venue.fixtures), places = placesOf(venue.fixtures, notes, room)
+      const { venue, context } = readSource(files).project, room = roomOf(context, venue.id, venue.fixtures), places = placesOf(venue.fixtures, context, room)
       expect(places.size).toBe(venue.fixtures.length); expect(Room.safeParse(room).success).toBe(true)
       for (const at of places.values()) { expect(Math.abs(at.x)).toBeLessThan(room.width / 2); expect(at.y).toBeGreaterThan(0); expect(at.z).toBeGreaterThan(0); expect(at.z).toBeLessThan(room.height) }
     }
   })
   it('keeps what the user placed and described, and refuses nonsense', () => {
-    const notes = Notes.parse({ ...show.notes, fixtures: { [head.id]: { place: { x: 2, y: 3, z: 1 } } }, models: { [modelKey(panel)]: { body: { rows: 1, whiteRows: 3, beamAngle: 60 } } } })
-    expect(placesOf(show.venue.fixtures, notes, roomOf(notes, show.venue.id)).get(head.id)).toMatchObject({ x: 2, y: 3, z: 1 })
-    expect(bodyOf(panel, notes)).toMatchObject({ rows: 1, whiteRows: 1, beamAngle: 60, wideAngle: 170 })
-    expect(Notes.safeParse({ ...show.notes, models: { a: { body: { beamAngle: 500 } } } }).success).toBe(false)
-    expect(Notes.safeParse({ ...show.notes, fixtures: { a: { place: { x: 0, y: 0, z: -1 } } } }).success).toBe(false)
+    const context = AiContext.parse({ ...show.context, fixtures: { [head.id]: { place: { x: 2, y: 3, z: 1 } } }, models: { [modelKey(panel)]: { body: { rows: 1, whiteRows: 3, beamAngle: 60 } } } })
+    expect(placesOf(show.venue.fixtures, context, roomOf(context, show.venue.id)).get(head.id)).toMatchObject({ x: 2, y: 3, z: 1 })
+    expect(bodyOf(panel, context)).toMatchObject({ rows: 1, whiteRows: 1, beamAngle: 60, wideAngle: 170 })
+    expect(AiContext.safeParse({ ...show.context, models: { a: { body: { beamAngle: 500 } } } }).success).toBe(false)
+    expect(AiContext.safeParse({ ...show.context, fixtures: { a: { place: { x: 0, y: 0, z: -1 } } } }).success).toBe(false)
   })
   it('moves lights with the truss or T-stand they are on, in their order', () => {
-    const f = show.venue.fixtures, notes = { ...show.notes, fixtures: {}, rooms: {} }, first = roomOf(notes, show.venue.id, f)
+    const f = show.venue.fixtures, context = { ...show.context, fixtures: {}, rooms: {} }, first = roomOf(context, show.venue.id, f)
     expect(first.objects.find((o) => o.kind === 'truss')!.holds).toEqual(['fx-31', 'fx-83', 'fx-34'])
     let room: Room = { ...first, objects: [...first.objects, { ...newObject('t-stand', 't', 2, 1) }] }
-    for (const id of ['fx-51', 'fx-31', 'fx-52']) room = putLight(room, id, 't', f, notes)
-    room = putLight(room, 'fx-52', 't', f, notes, 0)
-    const xs = (r: Room) => ['fx-52', 'fx-51', 'fx-31'].map((id) => placesOf(f, notes, r).get(id)!)
+    for (const id of ['fx-51', 'fx-31', 'fx-52']) room = putLight(room, id, 't', f, context)
+    room = putLight(room, 'fx-52', 't', f, context, 0)
+    const xs = (r: Room) => ['fx-52', 'fx-51', 'fx-31'].map((id) => placesOf(f, context, r).get(id)!)
     expect(holderOf(room, 'fx-31')!.id).toBe('t'); expect(room.objects.find((o) => o.kind === 'truss')!.holds).toEqual(['fx-83', 'fx-34'])
     const [a, b, c] = xs(room); expect(a!.x < b!.x && b!.x < c!.x).toBe(true); expect(b!.x).toBeCloseTo(2); expect(a!.z).toBeLessThan(2.5)
     // A quarter turn to the right: what was left is now nearer to the audience.
     const turned = xs({ ...room, objects: room.objects.map((o) => (o.id === 't' ? { ...o, x: -1, turn: 90 } : o)) })
     expect(turned.every((p) => Math.abs(p.x + 1) < 0.02)).toBe(true); expect(turned[0]!.y).toBeGreaterThan(turned[2]!.y); expect(turned[0]!.turn).toBe(90)
     expect(nearHolder(room, { x: a!.x, y: 1.1, z: a!.z })).toMatchObject({ id: 't' }); expect(nearHolder(room, { x: 2, y: 1, z: 0.2 })).toBeUndefined()
-    expect(holderOf(putLight(room, 'fx-31', undefined, f, notes), 'fx-31')).toBeUndefined()
+    expect(holderOf(putLight(room, 'fx-31', undefined, f, context), 'fx-31')).toBeUndefined()
   })
   it('puts one light on top of another on a bar, and keeps the two together', () => {
-    const f = show.venue.fixtures, top = 'fx-31', low = 'fx-51', notes = { ...show.notes, rooms: {}, fixtures: { [top]: { mount: 'standing' as const } } }
-    const at = (r: Room) => { const p = placesOf(f, notes, r); return (id: string) => p.get(id)! }, bar = (r: Room) => r.objects.find((o) => o.id === 't')!
+    const f = show.venue.fixtures, top = 'fx-31', low = 'fx-51', context = { ...show.context, rooms: {}, fixtures: { [top]: { mount: 'standing' as const } } }
+    const at = (r: Room) => { const p = placesOf(f, context, r); return (id: string) => p.get(id)! }, bar = (r: Room) => r.objects.find((o) => o.id === 't')!
     let room: Room = { width: 8, depth: 8, height: 4, objects: [newObject('t-stand', 't', 0, 1), newObject('t-stand', 'u', 0, 4)] }
-    for (const id of [low, 'fx-52', top]) room = putLight(room, id, 't', f, notes)
-    room = stackLight(room, top, low, f, notes)
+    for (const id of [low, 'fx-52', top]) room = putLight(room, id, 't', f, context)
+    room = stackLight(room, top, low, f, context)
     expect(spotsOf(bar(room))).toEqual([[low, top], ['fx-52']]); expect(Room.safeParse(room).success).toBe(true)
     expect(at(room)(top).x).toBe(at(room)(low).x); expect(at(room)(top).z).toBeGreaterThan(2.5); expect(at(room)(low).z).toBeLessThan(2.5)
     // Moving the first takes the other along, by its order and by hand.
-    const moved = putLight(room, low, 't', f, notes, 1); expect(spotsOf(bar(moved))).toEqual([['fx-52'], [low, top]])
+    const moved = putLight(room, low, 't', f, context, 1); expect(spotsOf(bar(moved))).toEqual([['fx-52'], [low, top]])
     const shifted = { ...room, objects: room.objects.map((o) => (o.id === 't' ? { ...o, shifts: { [low]: { along: 0.2, out: 0.05 }, [top]: { along: 0.1, up: 0.03 } } } : o)) }
     expect(at(shifted)(low).x - at(room)(low).x).toBeCloseTo(0.2); expect(at(shifted)(top).x - at(room)(top).x).toBeCloseTo(0.3)
     expect(at(shifted)(top).y).toBeCloseTo(1.05); expect(at(shifted)(top).z - at(room)(top).z).toBeCloseTo(0.03); expect(at(shifted)(low).z).toBe(at(room)(low).z)
     // Apart again: by a spot of its own, by leaving, or when the other leaves. A spot takes two at most.
-    expect(spotsOf(bar(putLight(room, top, 't', f, notes, 0)))).toEqual([[top], [low], ['fx-52']])
-    const left = putLight(room, low, 'u', f, notes); expect(spotsOf(bar(left))).toEqual([[top], ['fx-52']]); expect(bar(left).shares).toBeUndefined()
-    expect(spotsOf(bar(stackLight(room, 'fx-52', low, f, notes))).flat()).not.toContain(undefined)
+    expect(spotsOf(bar(putLight(room, top, 't', f, context, 0)))).toEqual([[top], [low], ['fx-52']])
+    const left = putLight(room, low, 'u', f, context); expect(spotsOf(bar(left))).toEqual([[top], ['fx-52']]); expect(bar(left).shares).toBeUndefined()
+    expect(spotsOf(bar(stackLight(room, 'fx-52', low, f, context))).flat()).not.toContain(undefined)
     expect(spotsOf({ ...bar(room), shares: { [low]: top, [top]: low } }).flat().sort()).toEqual([low, top, 'fx-52'].sort())
   })
 })

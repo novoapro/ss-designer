@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { directionText, headSetup, motorSigns, poseOf, readSource, type HeadSetup } from '../src/index.ts'
 import { showFiles } from '../../../testkit/show.ts'
 
-const { venue, notes } = readSource(showFiles()).project
+const { venue, context } = readSource(showFiles()).project
 const base: HeadSetup = { mount: 'standing', panRange: 540, tiltRange: 270, frontPan: 50, panReversed: false }
 const near = (p: { x: number; y: number; z: number }, x: number, y: number, z: number) => { expect(p.x).toBeCloseTo(x, 5); expect(p.y).toBeCloseTo(y, 5); expect(p.z).toBeCloseTo(z, 5) }
 
@@ -26,7 +26,7 @@ describe('where a head points', () => {
     near(poseOf({ ...base, panReversed: true }, { pan: 50 + quarter, tilt: level }), -1, 0, 0)
   })
   it("agrees with the names of the positions, hung upside down", () => {
-    const at = (name: string, fixture: string) => poseOf(headSetup(venue, notes, fixture), venue.positions.find((p) => p.name === name)!.aim.find((a) => a.fixture === fixture)!)
+    const at = (name: string, fixture: string) => poseOf(headSetup(venue, context, fixture), venue.positions.find((p) => p.name === name)!.aim.find((a) => a.fixture === fixture)!)
     for (const f of ['fx-31', 'fx-34']) {
       expect(at('Up', f).z).toBeGreaterThan(at('Dance Floor Center', f).z)
       expect(at('Dance Floor Center', f).z).toBeGreaterThan(at('Down', f).z - 0.001)

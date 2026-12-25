@@ -6,12 +6,12 @@ import { ask, Dialog } from '../dialog'
 import { dmxRange, fixtureLabel, Icon, type ScreenProps } from '../ui'
 import { FixtureWidget, headPose, typeOf } from '../widgets'
 
-const Light = ({ project, fixture: f }: { project: Project; fixture: Fixture }) => <FixtureWidget type={typeOf(f, project.notes)} body={bodyOf(f, project.notes)} glow={{ level: 85, colour: f.capabilities.colour === 'none' ? undefined : '#F2D59B', pose: f.capabilities.position ? headPose(project, f.id) : undefined }} />
+const Light = ({ project, fixture: f }: { project: Project; fixture: Fixture }) => <FixtureWidget type={typeOf(f, project.context)} body={bodyOf(f, project.context)} glow={{ level: 85, colour: f.capabilities.colour === 'none' ? undefined : '#F2D59B', pose: f.capabilities.position ? headPose(project, f.id) : undefined }} />
 const count = (n: number) => `${n} light${n === 1 ? '' : 's'}`
 
 /** The groups of the venue on the screen: what is in each, and everything that can be done with them. */
 export function Groups({ project, whole, save, pick }: ScreenProps & { pick: (fixture: string) => void }) {
-  const { venue, notes } = project, groups = venue.groups ?? [], [editing, setEditing] = useState<string | true>()
+  const { venue, context } = project, groups = venue.groups ?? [], [editing, setEditing] = useState<string | true>()
   const light = (id: string) => venue.fixtures.find((f) => f.id === id)
   const remove = async (id: string, name: string) => {
     const n = whole.autoloops.filter((l) => l.tracks.some((t) => t.fixture === id)).length
@@ -21,7 +21,7 @@ export function Groups({ project, whole, save, pick }: ScreenProps & { pick: (fi
     <header><b>{g.name}</b><small>{isOneLight(venue, g.id) ? `one light with ${g.members!.length} parts` : count(g.members!.length)}</small>
       <button onClick={() => setEditing(g.id)} aria-label={`Edit group ${g.name}`}>Edit</button>
       {!isOneLight(venue, g.id) && <button onClick={() => void remove(g.id, g.name)} aria-label={`Ungroup ${g.name}`}>Ungroup</button>}</header>
-    <div className="group-lights">{inside.filter((b) => !b.target.members).map((b) => { const f = light(b.target.id)!; return <button key={f.id} className="plain" title={`DMX ${dmxRange(f)}`} onClick={() => pick(f.id)}><Light project={project} fixture={f} /><span>{fixtureLabel(f, notes)}</span></button> })}</div>
+    <div className="group-lights">{inside.filter((b) => !b.target.members).map((b) => { const f = light(b.target.id)!; return <button key={f.id} className="plain" title={`DMX ${dmxRange(f)}`} onClick={() => pick(f.id)}><Light project={project} fixture={f} /><span>{fixtureLabel(f, context)}</span></button> })}</div>
     {inside.some((b) => b.target.members) && <ul>{inside.filter((b) => b.target.members).map(card)}</ul>}
   </li>
   return <section className="groups" aria-label="Groups">
@@ -33,7 +33,7 @@ export function Groups({ project, whole, save, pick }: ScreenProps & { pick: (fi
 }
 
 function GroupDialog({ project, id, save, close }: { project: Project; id: string | undefined; save: ScreenProps['save']; close: () => void }) {
-  const { venue, notes } = project, groups = venue.groups ?? [], group = groups.find((g) => g.id === id), fixed = !!group && isOneLight(venue, group.id)
+  const { venue, context } = project, groups = venue.groups ?? [], group = groups.find((g) => g.id === id), fixed = !!group && isOneLight(venue, group.id)
   const [name, setName] = useState(group?.name ?? ''), [members, setMembers] = useState<string[]>(group?.members ?? []), [busy, setBusy] = useState(false)
   const around = group ? groupsOf(venue, group.id).map((g) => g.id) : []
   const inIt = (g: string) => membersOf(venue, groups.find((x) => x.id === g)!)
@@ -67,7 +67,7 @@ function GroupDialog({ project, id, save, close }: { project: Project; id: strin
       {holds ? <p className="choose-head" style={{ '--deep': deep } as React.CSSProperties}>{t.name}</p> : <label className="check choose" style={{ '--deep': deep } as React.CSSProperties}>
         <input type="checkbox" checked={on || covered} disabled={covered || (!!f?.parts)} onChange={() => toggle(t.id, !f)} />
         {f ? <Light project={project} fixture={f} /> : <Icon name="overview" />}
-        <span>{f ? fixtureLabel(f, notes) : t.name}</span><small>{f ? `DMX ${dmxRange(f)}` : isOneLight(venue, t.id) ? `one light with ${t.members!.length} parts` : `group of ${t.members!.length}`}{from}</small></label>}
+        <span>{f ? fixtureLabel(f, context) : t.name}</span><small>{f ? `DMX ${dmxRange(f)}` : isOneLight(venue, t.id) ? `one light with ${t.members!.length} parts` : `group of ${t.members!.length}`}{from}</small></label>}
       {inside.map((b) => row(b, deep + 1, covered || on))}
     </div>
   }

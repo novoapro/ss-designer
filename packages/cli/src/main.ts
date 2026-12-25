@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { attributesOf } from '@ssd/codec'
-import { aimAt, cueSheet, directionText, eventCodes, findVenue, fixtureId, groupsOf, guessType, headSetup, holderOf, poseOf, rangeText, spotsOf, InvalidError, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, meaningOf, modelKey, MOVEMENT_SHAPES, said, readFolder, readText, TRASH, venueOf, venuesOf, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
+import { aimAt, aimInRoom, contextOf, cueSheet, distance, directionText, eventCodes, findTarget, findVenue, fixtureId, forAgent, GENERAL, hasContextFor, groupsOf, guessType, headSetup, landsOn, memoryOf, modelContext, modelled, roomContext, roomText, poseOf, rangeText, InvalidError, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, meaningOf, modelKey, MOVEMENT_SHAPES, said, readFolder, readText, TRASH, venueOf, venuesOf, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
 
 const HELP = `ssd - work on SoundSwitch projects in readable form
 
@@ -12,15 +12,21 @@ const HELP = `ssd - work on SoundSwitch projects in readable form
   ssd projects                   List opened projects
   ssd remove <id>                Move a project's readable files and history to the Trash; SoundSwitch files stay
                                  --keep-files: only take it off the list 
-  ssd describe                   Fixtures, abilities, positions, cues, banks, free slots, notes
+  ssd describe                   Fixtures, abilities, positions, cues, banks, free slots, the room and
+                                 where everything in it is, AI Context
   ssd list [text]                Loops and looks, optionally only names containing the text
-                                 With the colour of each button, toggle or press for looks, and the note on each
+                                 With the colour of each button, toggle or press for looks, and the AI Context of each
   ssd show <id>                  Print one loop, look, position or attribute cue as JSON, also by its code on the timeline
   ssd sheet <loop id>            What every fixture does in a loop, bar by bar, and what to look at
+  ssd context <id>               The AI Context of anything as the user wrote it, and the memory agents made of it. The id of
+                                 a loop, look, position, cue or fixture, or general, model:<brand and model>, room:<venue id>
+                                 Without an id: everything that has one, and which have a memory
   ssd aim <who>=<turn>/<height>  Pan and tilt for a direction, for every head (all=0/-30) or each one
                                  (fx-1=-25/10 fx-2=25/10). Degrees as seen from the room: turn + is right, height + is up
+                                 Or at something in the room: all=@crowd, fx-1=@booth:left (or :right, :front, :back, :top),
+                                 fx-1=@1.5,4,0 (metres right of the middle, from the back wall, height)
                                  --venue <name>: only the heads of that venue
-  ssd schema <name>              JSON Schema: changes, autoloop, static-look, banks, notes
+  ssd schema <name>              JSON Schema: changes, autoloop, static-look, banks, context
   ssd begin "<request>"          Start a change set (required before apply)
   ssd apply <file.json>          Validate and apply changes, all or nothing ("-" reads stdin)
   ssd validate                   Check the whole project
@@ -73,9 +79,14 @@ function printIssues(issues: Issue[]) {
 }
 
 /** The colour something has on the timeline of the app, with what it says, when it was given one. */
-const toned = (p: Project, id: string) => { const c = p.notes.eventColours?.[id], m = meaningOf(c); return c ? `  {timeline ${c}${m ? ` ${m.word}` : ''}}` : '' }
-/** A note at the end of the line of what it is about. */
-const noted = (note: string | undefined) => (note ? `  - ${note.replaceAll('\n', '; ')}` : '')
+const toned = (p: Project, id: string) => { const c = p.context.eventColours?.[id], m = meaningOf(c); return c ? `  {timeline ${c}${m ? ` ${m.word}` : ''}}` : '' }
+/** From this length on, a context is worth a memory: it is read again and again. */
+const LONG = 600
+/** The AI Context at the end of the line of what it is about, or the memory of it. */
+const noted = (p: Project, id: string) => { const text = forAgent(p, id); return text ? `  - ${text.replaceAll('\n', '; ')}${marked(p, id)}` : '' }
+const marked = (p: Project, id: string) => (memoryOf(p, id) ? ' {memory}' : '')
+/** Everything that can have AI Context, with what to call it. */
+const contexts = (p: Project): [id: string, name: string][] => [[GENERAL, 'the venue, the crowd and the style'], ...venuesOf(p.venue).map((v) => [roomContext(v.id), `the room of ${v.name}`] as [string, string]), ...[...new Set(p.venue.fixtures.map(modelKey))].map((k) => [modelContext(k), `every ${k}`] as [string, string]), ...[...p.venue.fixtures, ...p.venue.positions, ...p.venue.attributeCues, ...p.autoloops, ...p.staticLooks].map((x) => [x.id, x.name] as [string, string])]
 
 function describe(p: Project, channels: Map<string, string>, folder: string): string {
   const v = p.venue, out: string[] = v.venues ? [] : [`Venue: ${v.name}`], inIt = (x: { venue?: string | undefined }) => (v.venues ? `  in ${venueOf(v, x).name}` : '')
@@ -84,12 +95,12 @@ function describe(p: Project, channels: Map<string, string>, folder: string): st
     out.push('VENUES (each has its own lights and static looks; loops, positions and cues are shared, with values of their own for each)')
     for (const x of v.venues) out.push(`  ${x.name}  ${x.id}  ${v.fixtures.filter((f) => f.venue === x.id).length} fixtures, ${p.staticLooks.filter((l) => l.venue === x.id).length} static looks`)
   }
-  if (p.notes.general) out.push(`Notes: ${p.notes.general}`)
-  out.push('', 'BRANDS AND MODELS (the name to search the web for; notes here are true for every light of that model)')
+  if (p.context.general) out.push(`AI Context${marked(p, GENERAL)}: ${forAgent(p, GENERAL)}`)
+  out.push('', 'BRANDS AND MODELS (the name to search the web for; the AI Context here is true for every light of that model)')
   for (const key of new Set(v.fixtures.map(modelKey))) {
-    const of = v.fixtures.filter((f) => modelKey(f) === key), m = p.notes.models[key], maker = m?.brand || (of[0]!.manufacturer === 'Unknown' ? 'brand unknown' : of[0]!.manufacturer)
+    const of = v.fixtures.filter((f) => modelKey(f) === key), m = p.context.models[key], maker = m?.brand || (of[0]!.manufacturer === 'Unknown' ? 'brand unknown' : of[0]!.manufacturer)
     out.push(`  ${key}  (${maker}${m?.model ? `, model ${m.model}` : ''})  ${of.map((f) => f.id).join(', ')}`)
-    if (m?.notes) out.push(`      notes: ${m.notes.replaceAll('\n', '; ')}`)
+    if (m?.context) out.push(`      AI Context: ${forAgent(p, modelContext(key))!.replaceAll('\n', '; ')}${marked(p, modelContext(key))}`)
     if (m?.dmxMap) out.push('      DMX map from the user:', ...m.dmxMap.trimEnd().split('\n').map((l) => `        | ${l}`))
     if (m?.dmxMapFiles) out.push(`      pictures of the DMX map, from the user (open them): ${m.dmxMapFiles.map((f) => relative(cwd, join(folder, MANUALS, f))).join(', ')}`)
     if (m?.manual) out.push(`      manual: ${m.manual}`)
@@ -97,36 +108,38 @@ function describe(p: Project, channels: Map<string, string>, folder: string): st
   }
   out.push('', 'FIXTURES')
   for (const f of v.fixtures) {
-    const c = f.capabilities, n = p.notes.fixtures[f.id]
+    const c = f.capabilities, n = p.context.fixtures[f.id]
     const can = [c.colour === 'rgb' ? 'any colour' : c.colour === 'wheel' ? 'wheel colours only' : '', ...(f.colourExtras ?? []).map((x) => `${x.part === 'uv' ? 'UV' : x.part} with the colour (channel ${x.channel}, "${x.name}")`), c.dimmer && 'intensity', c.strobe && 'strobe', c.position && 'positions and movements'].filter(Boolean)
     out.push(`  ${f.id}  ${n?.label ? `${n.label} - ` : ''}${f.name}  (${n?.type ?? guessType(f)}, model: ${modelKey(f)})  DMX ${f.dmx.start}-${f.dmx.start + f.dmx.channels - 1}${inIt(f)}${groupsOf(v, f.id).map((g) => `, in group ${named(g.id)}`).join('')}${f.controlGroup ? `, control group ${f.controlGroup}` : ''}`, `      can do: ${can.join(', ') || 'only its attributes'}`)
     if (f.wheelColours) out.push(`      wheel: ${f.wheelColours.map((w) => `${w.name} ${w.colour}`).join(', ')}`)
     out.push(`      attributes (cues and static looks, 0-255): ${f.attributes.map((a) => a.name).join(', ') || 'none'}`, `      channels: ${channels.get(f.id)}`)
-    const head = c.position ? headSetup(v, p.notes, f.id) : undefined
+    const head = c.position ? headSetup(v, p.context, f.id) : undefined
     if (head) out.push(`      mounted: ${head.mount === 'hanging' ? 'hanging upside down' : 'standing on its base'}${n?.mount ? '' : ' (assumed, not confirmed by the user)'}; faces the room at pan ${head.frontPan}%${n?.mount ? '' : ' (estimated)'}`)
-    const room = p.notes.rooms?.[f.venue ?? v.id], on = room && holderOf(room, f.id)
-    if (on) { const spots = spotsOf(on), spot = spots.find((x) => x.includes(f.id))!, mate = spot.find((x) => x !== f.id); out.push(`      in the room: on ${on.name || on.kind} (${on.id}), ${spots.indexOf(spot) + 1} of ${spots.length} from the left${n?.mount === 'standing' ? ', on top of the bar' : ''}${mate ? `, right ${n?.mount === 'standing' ? 'above' : 'below'} ${mate}` : ''}`) }
-    const facts = [n?.location, n?.role, n?.notes?.replaceAll('\n', '; '), n?.noStrobe && 'DO NOT STROBE', n?.maxIntensity !== undefined && `max ${n.maxIntensity}%`].filter(Boolean)
-    if (facts.length) out.push(`      notes on this one: ${facts.join('; ')}`)
+    const facts = [n?.location, n?.role, n?.context && `${forAgent(p, f.id)!.replaceAll('\n', '; ')}${marked(p, f.id)}`, n?.noStrobe && 'DO NOT STROBE', n?.maxIntensity !== undefined && `max ${n.maxIntensity}%`].filter(Boolean)
+    if (facts.length) out.push(`      AI Context of this one: ${facts.join('; ')}`)
   }
-  for (const m of p.notes.manualFixtures) out.push(`  (information only) ${m.name}  DMX ${m.dmxStart}: ${m.channels.map((c) => `${c.channel}=${c.function}`).join(', ')}`)
+  for (const m of p.context.manualFixtures) out.push(`  (information only) ${m.name}  DMX ${m.dmxStart}: ${m.channels.map((c) => `${c.channel}=${c.function}`).join(', ')}`)
   if (v.groups) {
     out.push('', 'GROUPS (A loop can have a track for one, which its lights follow unless their own track says otherwise)')
     for (const g of v.groups) out.push(`  ${g.id}  ${g.name}${inIt(g)}: ${g.members.map(named).join(', ') || 'empty'}`)
   }
-  const codes = eventCodes(v) // what the user sees on the timeline
-  out.push('', 'POSITIONS (id, its code on the timeline, name; moving heads: pan/tilt in percent, then the estimated direction, left and right as seen from the room)')
-  for (const q of v.positions) out.push(`  ${q.id}  ${codes.get(q.id)}  ${q.name}  ${q.aim.map((a) => `${a.fixture} ${a.pan}/${a.tilt} (${directionText(poseOf(headSetup(v, p.notes, a.fixture), a)).toLowerCase()})`).join('; ')}${toned(p, q.id)}${noted(p.notes.positions[q.id])}`)
+  for (const x of venuesOf(v)) out.push('', `THE ROOM${v.venues ? ` OF ${x.name}` : ''} (${roomContext(x.id)}; metres, as the audience sees it: x right of the middle, y from the back wall, z height)`, ...roomText(p, x.id))
+  const codes = eventCodes(v), rooms = new Map<string, ReturnType<typeof modelled>>() // what the user sees on the timeline
+  const lands = (a: { fixture: string; pan: number; tilt: number }) => { const on = landsOn(p, a.fixture, a, rooms); return on ? `, lands on ${on}` : '' }
+  out.push('', 'POSITIONS (id, its code on the timeline, name; moving heads: pan/tilt in percent, then the estimated direction, left and right as seen from the room, and what the beam lands on when the room is modelled)')
+  for (const q of v.positions) out.push(`  ${q.id}  ${codes.get(q.id)}  ${q.name}  ${q.aim.map((a) => `${a.fixture} ${a.pan}/${a.tilt} (${directionText(poseOf(headSetup(v, p.context, a.fixture), a)).toLowerCase()}${lands(a)})`).join('; ')}${toned(p, q.id)}${noted(p, q.id)}`)
   if (!v.positions.length) out.push('  none yet; create the ones your design needs')
   out.push('', 'ATTRIBUTE CUES (id, its code on the timeline, name)')
   if (!v.attributeCues.length) out.push('  none yet; create the ones your design needs')
-  for (const c of v.attributeCues) out.push(`  ${c.id}  ${codes.get(c.id)}  ${c.name}  [${[...new Set(c.settings.map((s) => s.fixture))].join(', ')}: ${[...new Set(c.settings.map((s) => `${s.attribute} ${s.value}`))].join(', ')}]${toned(p, c.id)}${noted(p.notes.attributeCues[c.id])}`)
-  const shapes = MOVEMENT_SHAPES.filter((s) => p.notes.eventColours?.[s])
+  for (const c of v.attributeCues) out.push(`  ${c.id}  ${codes.get(c.id)}  ${c.name}  [${[...new Set(c.settings.map((s) => s.fixture))].join(', ')}: ${[...new Set(c.settings.map((s) => `${s.attribute} ${s.value}`))].join(', ')}]${toned(p, c.id)}${noted(p, c.id)}`)
+  const shapes = MOVEMENT_SHAPES.filter((s) => p.context.eventColours?.[s])
   if (shapes.length) out.push('', `TIMELINE COLOURS OF MOVEMENTS: ${shapes.map((s) => `${s}${toned(p, s)}`).join(', ')}`)
-  if (p.notes.palette.length) out.push('', `THE USER'S COLOURS: ${p.notes.palette.map((c) => `${c.name} ${said(c.colour, c.extra)}`).join(', ')}`)
+  if (p.context.palette.length) out.push('', `THE USER'S COLOURS: ${p.context.palette.map((c) => `${c.name} ${said(c.colour, c.extra)}`).join(', ')}`)
   out.push('', 'BANKS')
   for (const b of p.banks.banks) out.push(`  ${b.number}  ${b.name}  ${b.loops.length}/${LOOPS_PER_BANK} loops`)
   out.push('', `Free slots: ${LOOP_SLOTS - p.autoloops.length} autoloops, ${venuesOf(v).map((x) => `${x.lookSlots - p.staticLooks.filter((l) => venueOf(v, l).id === x.id).length} static looks${v.venues ? ` in ${x.name}` : ''}`).join(', ')}`)
+  const long = contexts(p).filter(([id]) => (contextOf(p, id)?.length ?? 0) >= LONG && !memoryOf(p, id))
+  if (long.length) out.push('', `LONG AI CONTEXT WITHOUT A MEMORY: ${long.map(([id, name]) => `${id} (${name})`).join(', ')}. Once you have worked with one, save a memory of it: see "Memory" in the soundswitch-project skill.`)
   return out.join('\n')
 }
 
@@ -173,16 +186,26 @@ function run() {
       const colours = (o: object) => [...new Set(JSON.stringify({ ...o, about: undefined }).match(/#[0-9A-F]{6}|(?<=")(white|amber|uv)(?=":)/g) ?? [])].slice(0, 8).join(' ')
       for (const b of p.banks.banks) for (const id of b.loops) {
         const l = p.autoloops.find((x) => x.id === id)
-        if (l && hit(l.name)) console.log(`${l.id}  bank ${b.number}  ${l.lengthBeats / 4} bars  ${l.name}  ${colours(l)}${button(l)}${noted(l.about?.note)}`)
+        if (l && hit(l.name)) console.log(`${l.id}  bank ${b.number}  ${l.lengthBeats / 4} bars  ${l.name}  ${colours(l)}${button(l)}${noted(p, l.id)}`)
       }
-      for (const l of p.staticLooks) if (hit(l.name)) console.log(`${l.id}  look, slot ${l.slot}${l.venue ? ` in ${venueOf(p.venue, l).name}` : ''}  ${l.name}  ${l.fixtures.length ? colours(l) : '(empty)'}${button(l)}${noted(l.about?.note)}`)
+      for (const l of p.staticLooks) if (hit(l.name)) console.log(`${l.id}  look, slot ${l.slot}${l.venue ? ` in ${venueOf(p.venue, l).name}` : ''}  ${l.name}  ${l.fixtures.length ? colours(l) : '(empty)'}${button(l)}${noted(p, l.id)}`)
       return
     }
     case 'show': {
       const p = ws.load(project()), asked = need('an id'), id = [...eventCodes(p.venue)].find(([, code]) => code === asked.toUpperCase())?.[0] ?? asked, hit = [...p.autoloops, ...p.staticLooks, ...p.venue.positions, ...p.venue.attributeCues].find((x) => x.id === id)
       if (!hit) throw new Error(`There is no loop, look, position or attribute cue "${id}".`)
-      const note = p.notes.positions[id] ?? p.notes.attributeCues[id]
-      return console.log(JSON.stringify({ ...hit, ...(note ? { note } : {}) }, null, 2))
+      // A memory is shown apart from the JSON: sent back inside it, it would replace what the user wrote.
+      const memory = memoryOf(p, id), context = p.context.positions[id] ?? p.context.attributeCues[id]
+      if (memory) console.error(`AI Context (memory; leave "context" out when you send this back, and what the user wrote stays): ${memory}`)
+      const { about, ...rest } = hit as { about?: Project['autoloops'][number]['about'] }, { context: _c, ...left } = about ?? {}, shown = memory && about ? { ...rest, ...(Object.keys(left).length ? { about: left } : {}) } : hit
+      return console.log(JSON.stringify({ ...shown, ...(context && !memory ? { context } : {}) }, null, 2))
+    }
+    case 'context': {
+      const p = ws.load(project())
+      if (!arg) { for (const [id, name] of contexts(p)) { const text = contextOf(p, id); if (text) console.log(`${id}  ${name}  ${text.length} characters${memoryOf(p, id) ? ', has a memory' : ''}`) } return }
+      if (!hasContextFor(p, arg)) throw new Error(`There is nothing called "${arg}" that can have AI Context. "ssd context" lists what has one.`)
+      const text = contextOf(p, arg), memory = memoryOf(p, arg)
+      return console.log(text ? `WRITTEN BY THE USER OR AN AGENT:\n${text}\n\n${memory ? `MEMORY (what agents read instead):\n${memory}` : 'No memory of it.'}` : 'It has no AI Context.')
     }
     case 'sheet': {
       const p = ws.load(project()), id = need('a loop id'), loop = p.autoloops.find((l) => l.id === id)
@@ -195,12 +218,21 @@ function run() {
       if (values.venue !== undefined && !at) throw new Error(`There is no venue "${values.venue}". Venues: ${venuesOf(p.venue).map((v) => v.name).join(', ')}.`)
       const heads = p.venue.fixtures.filter((f) => f.capabilities.position && (!at || venueOf(p.venue, f).id === at.id))
       const aim = positionals.slice(1).flatMap((x) => {
-        const [, who, turn, height] = /^([\w-]+)=(-?[\d.]+)\/(-?[\d.]+)$/.exec(x) ?? []
-        if (!who || Math.abs(Number(turn)) > 180 || Math.abs(Number(height)) > 90) throw new Error(`"${x}" is not a direction. Use all=0/-30 or fx-1=-25/10: turn -180 to 180, height -90 to 90.`)
+        const [, seen, target] = /^([\w-]+)=@(.+)$/.exec(x) ?? [], [, plain, turn, height] = /^([\w-]+)=(-?[\d.]+)\/(-?[\d.]+)$/.exec(x) ?? [], who = seen ?? plain
+        if (!who || !target && Math.abs(Number(turn)) > 180 || Math.abs(Number(height)) > 90) throw new Error(`"${x}" is not a direction. Use all=0/-30 or fx-1=-25/10: turn -180 to 180, height -90 to 90. Or something in the room: all=@crowd.`)
         const chosen = who === 'all' ? heads : heads.filter((f) => f.id === who)
         if (!chosen.length) throw new Error(`"${who}" is not a moving head. Moving heads: ${heads.map((f) => f.id).join(', ') || 'none'}.`)
         return chosen.map((f) => {
-          const setup = headSetup(p.venue, p.notes, f.id), to = aimAt(setup, Number(turn), Number(height))
+          const setup = headSetup(p.venue, p.context, f.id)
+          if (target) {
+            const here = modelled(p, venueOf(p.venue, f).id)
+            if (!here) throw new Error('The user has not modelled the room yet, so it is unknown where things are. Give a direction such as all=0/-30, or ask them to build it in the app: Live show, then Arrange.')
+            const from = here.places.get(f.id)!, goal = findTarget(here.room, target), got = aimInRoom(setup, here.room, from, goal)
+            if (!got) throw new Error(`${f.id} cannot reach ${target}.`)
+            console.log(`${f.id}: ${directionText(poseOf(setup, got.aim))}, ${Math.round(distance(from, goal) * 10) / 10} m${got.blocked ? `. BLOCKED: it meets ${got.blocked} first` : ''}`)
+            return { fixture: f.id, ...got.aim }
+          }
+          const to = aimAt(setup, Number(turn), Number(height))
           if (!to) throw new Error(`${f.id} cannot reach ${turn}/${height}.`)
           console.log(`${f.id}: ${directionText(poseOf(setup, to))}`)
           return { fixture: f.id, ...to }

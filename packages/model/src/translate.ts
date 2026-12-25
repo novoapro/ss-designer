@@ -57,7 +57,7 @@ export function readSource(files: Files, known?: Known): Source {
   for (const e of [...legacy.entries, ...extended.entries]) { const id = loopId(e.slot + 1); if (loops.has(id) && !placed.has(id)) { (room(banks[e.bank]) ?? banks.find(room))?.loops.push(id); placed.add(id) } }
   const project = arranged({
     venue: describeVenues(venues),
-    notes: { schema: 'notes/v1', general: '', models: {}, fixtures: {}, positions: {}, attributeCues: {}, palette: [], fixtureOrder: [], manualFixtures: [] },
+    context: { schema: 'context/v1', general: '', models: {}, fixtures: {}, positions: {}, attributeCues: {}, palette: [], fixtureOrder: [], manualFixtures: [] },
     banks: { schema: 'banks/v1', banks },
     autoloops: [...loops.values()].map((l) => l.readable), staticLooks: [...looks.values()].map((l) => l.readable),
   }), { autoloops, staticLooks } = project
@@ -85,7 +85,7 @@ export function dropEmpty(project: Project): { project: Project; cleaned: { item
   const next = structuredClone(project), gone = new Set(cues.map((c) => c.id))
   next.staticLooks = next.staticLooks.filter((l) => l.fixtures.length)
   next.venue.attributeCues = next.venue.attributeCues.filter((c) => !gone.has(c.id))
-  for (const id of gone) { delete next.notes.attributeCues[id]; delete next.notes.eventColours?.[id] }
+  for (const id of gone) { delete next.context.attributeCues[id]; delete next.context.eventColours?.[id] }
   for (const { main } of next.autoloops) if (main.cues?.some((c) => gone.has(c.cue))) { const left = main.cues.filter((c) => !gone.has(c.cue)); if (left.length) main.cues = left; else delete main.cues }
   return { project: next, cleaned: [...looks.map((l) => ({ item: `Static look "${l.name}"`, removed: ['empty, so it is deleted'] })), ...cues.map((c) => ({ item: `Attribute cue "${c.name}"`, removed: ['empty, so it is deleted'] }))] }
 }
@@ -191,7 +191,7 @@ function verify(files: Files, project: Project) {
   if (what) throw new Error(`Export stopped: ${what} did not survive translation. Nothing was exported.`)
 }
 
-/** The first thing SoundSwitch files (`back`) say differently from the readable project. Notes and ids are ours alone, so they do not count. */
+/** The first thing SoundSwitch files (`back`) say differently from the readable project. AI Context and ids are ours alone, so they do not count. */
 export function mismatch(back: Project, project: Project): string | undefined {
   if (!sameVenue(back.venue, project.venue)) return 'the venue'
   const banks = (p: Project) => p.banks.banks.map((b) => ({ name: b.name, slots: b.loops.map((id) => p.autoloops.find((l) => l.id === id)?.slot) }))

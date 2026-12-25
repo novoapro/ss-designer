@@ -1,8 +1,8 @@
-import type { Notes, VenueInfo } from './schema.ts'
+import type { AiContext, VenueInfo } from './schema.ts'
 
 /**
  * Where a moving head's beam goes. SoundSwitch stores only motor percentages, so how the head is mounted and
- * how far its motors turn come from the notes, with estimates until the user sets them.
+ * how far its motors turn come from the context, with estimates until the user sets them.
  */
 export interface HeadSetup { mount: 'hanging' | 'standing'; panRange: number; tiltRange: number; frontPan: number; panReversed: boolean }
 export interface MotorAim { pan: number; tilt: number }
@@ -13,8 +13,8 @@ const RAD = Math.PI / 180
 type Saved = { positions: VenueInfo['positions'] }
 const aimsOf = (venue: Saved, fixture: string): MotorAim[] => venue.positions.flatMap((p) => p.aim.filter((a) => a.fixture === fixture))
 
-export function headSetup(venue: Saved, notes: Pick<Notes, 'fixtures'>, fixture: string): HeadSetup {
-  const n = notes.fixtures[fixture] ?? {}, panRange = n.panRange ?? 540, tiltRange = n.tiltRange ?? 270
+export function headSetup(venue: Saved, context: Pick<AiContext, 'fixtures'>, fixture: string): HeadSetup {
+  const n = context.fixtures[fixture] ?? {}, panRange = n.panRange ?? 540, tiltRange = n.tiltRange ?? 270
   return { mount: n.mount ?? 'hanging', panRange, tiltRange, panReversed: n.panReversed ?? false, frontPan: n.frontPan ?? guessFront(aimsOf(venue, fixture), panRange, tiltRange) }
 }
 

@@ -128,7 +128,7 @@ You can keep working in SoundSwitch on the same project. Save there, and within 
 - Changes to different parts of the same thing are combined too, such as the colours of one light there and the main cues here. The app says which ones.
 - When both sides changed the same part you choose one version, or both: yours then becomes a copy called "(my version)". With every slot used there is no room for a copy, so you choose one of the two.
 - Fixtures and DMX addresses always follow SoundSwitch. Programming for a light that was removed or replaced there is left out.
-- Notes, manuals and descriptions stay. Undo takes the whole import back.
+- AI Context, manuals and descriptions stay. Undo takes the whole import back.
 
 Loops may get another slot number on export: SoundSwitch keeps the first 8 loops of each bank in slots 1 to 32. Banks, order and names stay as you made them.
 
@@ -136,7 +136,7 @@ Export refuses to run while there are changes that were not imported. `./ssd exp
 
 `data/projects.json` is only the list of opened projects. If you move or rename a project in Finder or File Explorer, open it again from its new place.
 
-**Removing a project:** press **Remove** on its card on the first page, or run `./ssd remove <id>`. The `ss-designer/` folder goes to the Trash (Recycle Bin on Windows) with its notes, history and backups. On a drive without a Recycle Bin, such as a USB stick, nothing is removed and the app tells you. SoundSwitch's own files are never touched. A project can also just be taken off the list (`--keep-files`).
+**Removing a project:** press **Remove** on its card on the first page, or run `./ssd remove <id>`. The `ss-designer/` folder goes to the Trash (Recycle Bin on Windows) with its AI Context, history and backups. On a drive without a Recycle Bin, such as a USB stick, nothing is removed and the app tells you. SoundSwitch's own files are never touched. A project can also just be taken off the list (`--keep-files`).
 
 **Coming back later:** run `npm start` in this folder again and open the same address. The first page lists every opened project with its saved changes.
 
@@ -185,7 +185,7 @@ A good prompt says the **occasion or music**, the **mood and colours**, **how ma
 | Advice | Which of my loops look too much alike? Don't change anything |
 
 - **Name the loop** you mean, and say whether to change it or make a new one. Without that, the agent leaves your own loops alone.
-- **Tell it facts about your lights** when you know them: "Gobo 86 on the heads is the star". It saves them in the notes, so you say it only once.
+- **Tell it facts about your lights** when you know them: "Gobo 86 on the heads is the star". It saves them as AI Context, so you say it only once.
 - **For something that always holds**, such as "never use the small smoke machine", ask it to add that to this project's rules. They are in `CLAUDE.md`.
 - **If you do not like a result**, say what is wrong, or ask it to undo its last change.
 
@@ -237,14 +237,18 @@ New projects get their `CLAUDE.md` from `rules/project-template.md`.
 | Autoloop banks | Everything |
 | Button colours ("MIDI Output Color") | Shown on the edge of every pad. Click it to change one, or tick several; agents set them too. Exporting writes them. A button without one keeps its colour, and so does one you recolour in SoundSwitch afterwards. Colours picked in SoundSwitch are not imported |
 | Button mode of static looks (toggle or press) | Shown on every look's pad. Change it in the pad's menu, or for several ticked looks; agents set it too. It follows the same rules as the colours |
-| Positions, attribute cues | Create, edit, add notes, rename, delete. Deleting one that is in use asks what should replace it |
-| Live show | The size of the room, and where lights and things stand in it. Only for the 3D view, and stays in this app |
-| Venue | Kind of light, its shape, beam and what its channels do, how moving heads are mounted, names, places, notes, for each brand and model a link to the manual and its DMX map as text, pictures or PDF, and the order fixtures are shown in, plus your own colours. To correct where the pictures say a head points, see [Moving heads](#moving-heads-that-point-the-wrong-way). These stay in this app: SoundSwitch has nowhere to store them |
+| Positions, attribute cues | Create, edit, add AI Context, rename, delete. Deleting one that is in use asks what should replace it |
+| Live show | The size of the room, where lights and things stand in it, the colour of things, and AI Context for the room and each thing. For the 3D view and for agents, and stays in this app |
+| Venue | Kind of light, its shape, beam and what its channels do, how moving heads are mounted, names, places, AI Context, for each brand and model a link to the manual and its DMX map as text, pictures or PDF, and the order fixtures are shown in, plus your own colours. To correct where the pictures say a head points, see [Moving heads](#moving-heads-that-point-the-wrong-way). These stay in this app: SoundSwitch has nowhere to store them |
 | Fixtures, DMX addresses, venues | Shown here, but only changed in SoundSwitch; save there and import the changes here |
 
-Notes on lights come in two kinds, both on the Venue page. **Brand and model**: the real brand and model, plus what is true for every light of it, such as what the gobo values show; written once and shared. **Only this light**: its name, place and anything that sets it apart.
+AI Context of lights comes in two kinds, both on the Venue page. **Brand and model**: the real brand and model, plus what is true for every light of it, such as what the gobo values show; written once and shared. **Only this light**: its name, place and anything that sets it apart.
 
-**Every autoloop, static look, position and attribute cue has Notes too**: what you are going for, what it looks like and when to use it. A loop shows them beside the timeline while nothing is selected, a look above its lights. **Name and notes**, in the menu of every pad and beside the title in both editors, changes both together. Agents write them for what they create, and start from them the next time you ask for a change, so correct them whenever they miss the point. Notes are what an agent knows about your room and your intentions, so they directly improve its designs. They stay in this app and are never written into SoundSwitch's files.
+**Every autoloop, static look, position and attribute cue has AI Context too**: what you are going for, what it looks like and when to use it. A loop shows it beside the timeline while nothing is selected, a look above its lights. **Name and AI Context**, in the menu of every pad and beside the title in both editors, changes both together. Agents write it for what they create, and start from it the next time you ask for a change, so correct it whenever it misses the point. It is what an agent knows about your room and your intentions, so it directly improves its designs. It stays in this app and is never written into SoundSwitch's files.
+
+**The room is AI Context as well.** What you build with **Arrange the room** is put into words for agents: where everything is, how far apart, and which way each moving head has to point to reach it. They can aim positions straight at things ("on the bar", "left side of the crowd") and see what is in the way. Write what they should take into consideration on the room itself or on a single thing. **What agents are told about this room** shows the result.
+
+**Memory:** when an AI Context is long, an agent that has worked with it may keep a short version for itself and for later agents, who then read that instead of your text. The field then shows **Agents use a memory of this**, with **View** and **Reset**. Changing your text resets it automatically. Short texts do not need one.
 
 ### Moving heads that point the wrong way
 
@@ -267,7 +271,7 @@ This changes only the pictures and what an agent is told, and with it the new po
 | `packages/model` | Readable schema, validation, translation, change sets |
 | `packages/cli` | `ssd` |
 | `apps/server`, `apps/web` | Local server and web app |
-| `skills` | `soundswitch-project` (how) and `light-designer` (what). The agent works only from the project as it is now, and creates the cues and positions a design needs. What a fixture can do comes from its notes, then the manual or DMX map you added, then the web; if none has it, the agent asks you and saves your answer in the notes |
+| `skills` | `soundswitch-project` (how) and `light-designer` (what). The agent works only from the project as it is now, and creates the cues and positions a design needs. What a fixture can do comes from its AI Context, then the manual or DMX map you added, then the web; if none has it, the agent asks you and saves your answer there |
 | `rules` | Rules for agents, copied into every project |
 | `testkit` | Made-up SoundSwitch projects for the tests |
 

@@ -2,7 +2,7 @@ import { readChannel, channelUses, type Gobo, type Program } from './body.ts'
 import type { MotorAim } from './direction.ts'
 import { seen } from './extra.ts'
 import { headAt, lightAt, mix, strobeAt } from './playback.ts'
-import type { Autoloop, Fixture, LookFixture, Notes, Project } from './schema.ts'
+import type { Autoloop, Fixture, LookFixture, AiContext, Project } from './schema.ts'
 import { flashRate } from './strobe.ts'
 
 /** What reaches a light at one moment, from a loop and the static looks over it. For the pictures and the 3D view. */
@@ -60,10 +60,10 @@ export interface Effects {
   program: { kind: Program; colours: string[]; speed: number; name: string | undefined } | undefined
 }
 const RAINBOW = ['#FF0000', '#FFFF00', '#00FF00', '#00FFFF', '#0000FF', '#FF00FF']
-export function effectsOf(f: Fixture, notes: Pick<Notes, 'models'>, values: Record<string, number>): Effects {
+export function effectsOf(f: Fixture, context: Pick<AiContext, 'models'>, values: Record<string, number>): Effects {
   const e: Effects = { gobo: 'open', goboCycle: 0, goboSpin: 0, goboTurn: 0, prism: undefined, zoom: undefined, white: 0, whiteStrobe: 0, flash: 0, smoke: 0, motor: undefined, laser: undefined, program: undefined }
   let laserSpin = 0, laserStrobe = 0, speed: number | undefined
-  for (const { name, use } of channelUses(f, notes)) {
+  for (const { name, use } of channelUses(f, context)) {
     const v = values[name]
     if (v === undefined || use.does === 'none') continue
     const r = readChannel(use, v)

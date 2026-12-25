@@ -60,7 +60,7 @@ export const Autoloop = z.strictObject({
   name,
   lengthBeats: z.int().min(4).multipleOf(BEATS_PER_BAR).describe(`Length in beats, 4 per bar. SoundSwitch offers ${LOOP_BARS.join(', ')} bars, so ${LOOP_BARS.map((b) => b * BEATS_PER_BAR).join(', ')} beats; 64 is the usual choice`),
   about: z.strictObject({
-    note: z.string().optional().describe('What it is meant to achieve, how it should feel and when to use it: where the next round of changes starts from. Only for this app and agents; SoundSwitch never gets it. Leaving it out keeps the note there is; an empty text removes it'),
+    context: z.string().optional().describe('AI Context: what it is meant to achieve, how it should feel and when to use it: where the next round of changes starts from. Only for this app and agents; SoundSwitch never gets it. Leaving it out keeps the one there is; an empty text removes it'),
     request: z.string().optional().describe('What the user asked for when it was made'), energy: z.enum(['low', 'mid', 'high', 'peak']).optional(), tags: z.array(z.string()).optional(),
     buttonColour: buttonColour.optional() }).optional(),
   main: z.strictObject({
@@ -95,9 +95,9 @@ export const Banks = z.strictObject({
   banks: z.array(z.strictObject({ number: z.int().min(1), name, loops: z.array(z.string()).max(LOOPS_PER_BANK) })),
 })
 
-const FixtureNote = z.strictObject({
+const FixtureContext = z.strictObject({
   type: z.enum(FIXTURE_TYPES).optional().describe('What kind of light it is; guessed when missing'),
-  label: z.string().optional(), location: z.string().optional(), role: z.string().optional(), notes: z.string().optional(),
+  label: z.string().optional(), location: z.string().optional(), role: z.string().optional(), context: z.string().optional(),
   noStrobe: z.boolean().optional(), maxIntensity: percent.optional(),
   mount: z.enum(['hanging', 'standing']).optional().describe('Moving heads: hanging upside down, or standing on its base'),
   panRange: z.number().min(90).max(720).optional().describe('Degrees the head turns over the whole pan channel; 540 when missing'),
@@ -107,21 +107,21 @@ const FixtureNote = z.strictObject({
   place: Place.optional(),
 })
 const link = z.string().regex(/^https?:\/\/\S+$/i, 'must be a web address that starts with https:// or http://')
-const ModelNote = z.strictObject({
+const ModelContext = z.strictObject({
   brand: z.string().optional().describe('The real brand, when SoundSwitch does not know it or has it wrong'),
   model: z.string().optional().describe('The real model name, as printed on the light or in its manual'),
-  notes: z.string().optional().describe('What is true for every light of this model, such as what the gobo values show'),
+  context: z.string().optional().describe('What is true for every light of this model, such as what the gobo values show'),
   manual: link.optional().describe('Web address of the user manual that has the DMX map'),
   dmxMap: z.string().optional().describe('The DMX map as the manual gives it, as text'),
   dmxMapFiles: z.array(z.string().regex(/^[a-z0-9-]+\.(png|jpg|gif|webp|pdf)$/, 'must be the name of a file in manuals/')).optional().describe('Pictures or PDFs of the DMX map, in manuals/ next to the project folder'),
   body: Body.optional(),
   channels: z.record(z.string(), ChannelUse).optional().describe('Attribute name to what its values do, from the DMX map. The preview and the 3D view show gobos, prisms, white LEDs, built-in programs, motors, lasers and smoke by it'),
 })
-export const Notes = z.strictObject({
-  schema: z.literal('notes/v1'),
+export const AiContext = z.strictObject({
+  schema: z.literal('context/v1'),
   general: z.string(),
-  models: z.record(z.string(), ModelNote).default({}).describe('Brand and model, as "ssd describe" names them, to what is true for every light of that model'),
-  fixtures: z.record(z.string(), FixtureNote).describe('Fixture id to what is true for that one light only'),
+  models: z.record(z.string(), ModelContext).default({}).describe('Brand and model, as "ssd describe" names them, to what is true for every light of that model'),
+  fixtures: z.record(z.string(), FixtureContext).describe('Fixture id to what is true for that one light only'),
   positions: z.record(z.string(), z.string()).describe('Position id to what it looks like in the room'),
   attributeCues: z.record(z.string(), z.string()).default({}).describe('Attribute cue id to what it looks like and when to use it'),
   palette: z.array(z.strictObject({ name, colour, extra })).default([]).describe("The user's own colours"),
@@ -141,13 +141,13 @@ export const VenueLists = z.object({
   positions: z.array(z.strictObject({ id: guid, name, aim: z.array(Aim) })),
   attributeCues: z.array(z.strictObject({ id: guid, name, settings: z.array(Setting) })),
 })
-const note = z.string().optional().describe('What it looks like and when to use it; an empty text removes the note')
+const context = z.string().optional().describe('AI Context: what it looks like and when to use it; an empty text removes it')
 const eventColour = colour.nullable().optional().describe('Its colour on the timeline of this app, which says what it is for: see "Colours on the timeline" in the soundswitch-project skill. Not a colour of light. null goes back to an automatic one')
 
 /** What an agent or the app may submit in one step. */
 export const Changes = z.strictObject({
-  positions: z.array(z.strictObject({ id: guid.optional().describe('Leave out to create a new one'), name: newName.optional(), aim: z.array(Aim).optional().describe('Pan and tilt in percent. A new position needs every moving head of each venue it is for; an edit only those that change'), note, colour: eventColour })).optional(),
-  attributeCues: z.array(z.strictObject({ id: guid.optional().describe('Leave out to create a new one'), name: newName.optional(), settings: z.array(Setting).optional().describe('The complete list; it replaces the old one'), note, colour: eventColour })).optional(),
+  positions: z.array(z.strictObject({ id: guid.optional().describe('Leave out to create a new one'), name: newName.optional(), aim: z.array(Aim).optional().describe('Pan and tilt in percent. A new position needs every moving head of each venue it is for; an edit only those that change'), context, colour: eventColour })).optional(),
+  attributeCues: z.array(z.strictObject({ id: guid.optional().describe('Leave out to create a new one'), name: newName.optional(), settings: z.array(Setting).optional().describe('The complete list; it replaces the old one'), context, colour: eventColour })).optional(),
   movementColours: z.partialRecord(z.enum(MOVEMENT_SHAPES), colour.nullable()).optional().describe('The same for the shapes of movements'),
   replace: z.record(z.string(), z.string().nullable()).optional().describe('Swap every use of a position or attribute cue (id) for another of the same kind (id or name), or null to remove the uses. Needed before deleting one that is in use'),
   autoloops: z.array(z.strictObject({ ...Autoloop.shape, slot: Autoloop.shape.slot.optional(), bank: z.int().optional().describe('Bank for a new loop, or to move an existing one') })).optional(),
@@ -156,22 +156,28 @@ export const Changes = z.strictObject({
   rename: z.record(z.string(), newName).optional().describe('Loop, look, position, attribute cue or group id to new name'),
   buttonColours: z.record(z.string(), buttonColour.nullable()).optional().describe('Loop or look id to the colour of its button, without sending the whole loop or look; null to stop setting it'),
   buttonModes: z.record(z.string(), buttonMode.nullable()).optional().describe('Static look id to the mode of its button, without sending the whole look; null to stop setting it'),
-  notesOn: z.record(z.string(), z.string()).optional().describe('Loop, look, position or attribute cue id to its note, without sending the rest. It replaces the note there is; an empty text removes it'),
+  contextOn: z.record(z.string(), z.string()).optional().describe('Loop, look, position or attribute cue id to its AI Context, without sending the rest. It replaces the one there is; an empty text removes it'),
   move: z.array(z.strictObject({ loop: z.string(), bank: z.int(), position: z.int().min(1).optional() })).optional().describe('One after the other. To let two loops switch places, move each to the place of the other'),
   moveLooks: z.array(z.strictObject({ look: z.string(), slot: z.int().min(1) })).optional().describe('The new slot of static looks, all at once: only the result has to fit. To let two looks switch places, give each the slot of the other'),
   banks: z.array(z.strictObject({ number: z.int(), name: newName })).optional().describe('Rename banks'),
   delete: z.array(z.string()).optional().describe('Loop, look, position, attribute cue or group ids. The lights of a deleted group stay; its tracks in loops go'),
-  learned: z.record(z.string(), z.strictObject({ note: z.string().trim().min(1).optional().describe('True for this one light, such as where it stands. Added as a new line to its notes; nothing is replaced'), model: z.string().trim().min(1).optional().describe('True for every light of the same brand and model, such as what a gobo value shows. Added as a new line to the notes on the model'), manual: link.optional().describe('Web address of the manual whose DMX map matches the fixture, when the model has none yet'), mount: FixtureNote.shape.mount })).optional()
+  learned: z.record(z.string(), z.strictObject({ context: z.string().trim().min(1).optional().describe('True for this one light, such as where it stands. Added as a new line to its AI Context; nothing is replaced'), model: z.string().trim().min(1).optional().describe('True for every light of the same brand and model, such as what a gobo value shows. Added as a new line to the AI Context of the model'), manual: link.optional().describe('Web address of the manual whose DMX map matches the fixture, when the model has none yet'), mount: FixtureContext.shape.mount })).optional()
     .describe('Fixture id to confirmed facts about it, from the user or a manual, so nobody has to ask again'),
-  notes: Notes.optional(),
+  context: AiContext.optional(),
+  memory: z.record(z.string(), z.string().trim().min(1).nullable()).optional().describe('Id of what an AI Context is about to the memory of it: the same context in the form that serves agents best, which they then read instead of the text of the user. The id is that of a loop, look, position, attribute cue or fixture, or "general", "model:<brand and model>" or "room:<venue id>", as "ssd describe" shows them. It is stored after every other change here and ends by itself when that text changes. null removes it'),
 })
+
+/** By what the context is about: what an agent made of it, and which text it was made from. */
+export const Memory = z.record(z.string(), z.strictObject({ text: z.string(), of: z.string() }))
+export const MemoryFile = z.strictObject({ schema: z.literal('memory/v1'), memory: Memory })
+export type Memory = z.infer<typeof Memory>
 
 export type Autoloop = z.infer<typeof Autoloop>
 export type FixtureTrack = z.infer<typeof FixtureTrack>
 export type StaticLook = z.infer<typeof StaticLook>
 export type LookFixture = StaticLook['fixtures'][number]
 export type Banks = z.infer<typeof Banks>
-export type Notes = z.infer<typeof Notes>
+export type AiContext = z.infer<typeof AiContext>
 export type Changes = z.input<typeof Changes>
 export type VenueLists = z.infer<typeof VenueLists>
 
@@ -205,12 +211,12 @@ export interface VenueInfo {
   /** Every venue, the main one first, in a project with several. The main one is also what `id` and `name` say. */
   venues?: VenueName[]
 }
-export interface Project { venue: VenueInfo; notes: Notes; banks: Banks; autoloops: Autoloop[]; staticLooks: StaticLook[] }
+export interface Project { venue: VenueInfo; context: AiContext; banks: Banks; autoloops: Autoloop[]; staticLooks: StaticLook[]; /** What agents made of the AI Context; see `context.ts`. */ memory?: Memory }
 
 export const jsonSchemas = () => ({
   autoloop: z.toJSONSchema(Autoloop, { io: 'input' }),
   'static-look': z.toJSONSchema(StaticLook, { io: 'input' }),
   banks: z.toJSONSchema(Banks, { io: 'input' }),
-  notes: z.toJSONSchema(Notes, { io: 'input' }),
+  context: z.toJSONSchema(AiContext, { io: 'input' }),
   changes: z.toJSONSchema(Changes, { io: 'input' }),
 })

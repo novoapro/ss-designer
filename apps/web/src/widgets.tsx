@@ -4,26 +4,26 @@ import type { FixtureType } from '../../../packages/model/src/fixture-type.ts'
 import { mix } from '../../../packages/model/src/playback.ts'
 import { effectsOf, lampColour, programColour, type Effects, type Signal } from '../../../packages/model/src/simulate.ts'
 import { headSetup, poseOf, restAim, type MotorAim, type Pose } from '../../../packages/model/src/direction.ts'
-import type { Fixture, Notes, Project } from './api'
+import type { Fixture, AiContext, Project } from './api'
 import { disc, GOBO_PATHS } from './live/gobos'
 import { fixtureLabel } from './ui'
 
 const PLAIN: FullBody = { shape: 'box', width: 25, height: 25, depth: 20, housing: 'grey', columns: 1, rows: 1, whiteRows: 0, beamAngle: 25, wideAngle: 60, edge: 'soft', beams: 9, fan: 120, facets: 8, watts: 100 }
 export { FIXTURE_TYPES, type FixtureType } from '../../../packages/model/src/fixture-type.ts'
 export const TYPE_NAMES: Record<FixtureType, string> = { 'moving-head': 'Moving head', wash: 'Wash light or par', spot: 'Spot', 'led-bar': 'LED bar', panel: 'LED panel', strobe: 'Strobe', blinder: 'Blinder', derby: 'Derby or multi-beam effect', laser: 'Laser', smoke: 'Smoke machine', other: 'Other' }
-export const typeOf: (f: Fixture, notes: Notes) => FixtureType = typeFor
+export const typeOf: (f: Fixture, context: AiContext) => FixtureType = typeFor
 
 /** `pose` is set for every fixture that can move, whatever kind of light it is. `at` counts seconds, for what turns or runs by itself. */
 export interface Glow { colour?: string | undefined; level: number; pose?: Pose | undefined; strobe?: number; fx?: Effects | undefined; at?: number }
 /** The pose of a head for motor values, or facing the room when there are none. Undefined for fixtures that cannot move. */
-export const headPose = ({ venue, notes }: Pick<Project, 'venue' | 'notes'>, fixture: string, aim?: MotorAim): Pose | undefined => {
+export const headPose = ({ venue, context }: Pick<Project, 'venue' | 'context'>, fixture: string, aim?: MotorAim): Pose | undefined => {
   if (!venue.fixtures.find((f) => f.id === fixture)?.capabilities.position) return undefined
-  const setup = headSetup(venue, notes, fixture)
+  const setup = headSetup(venue, context, fixture)
   return poseOf(setup, aim ?? restAim(setup))
 }
 /** What a fixture shows for the signal it gets. */
-export function glowOf(project: Pick<Project, 'venue' | 'notes'>, f: Fixture, s: Signal, at = 0): Glow {
-  return { colour: s.colour ?? (s.level > 0 ? lampColour(f) : undefined), level: s.level, strobe: s.strobe, pose: headPose(project, f.id, s.aim), fx: effectsOf(f, project.notes, s.values), at }
+export function glowOf(project: Pick<Project, 'venue' | 'context'>, f: Fixture, s: Signal, at = 0): Glow {
+  return { colour: s.colour ?? (s.level > 0 ? lampColour(f) : undefined), level: s.level, strobe: s.strobe, pose: headPose(project, f.id, s.aim), fx: effectsOf(f, project.context, s.values), at }
 }
 /** Whether any of it moves while the signal stays the same. */
 export const isAlive = (e: Effects) => !!(e.goboCycle || e.goboSpin || e.prism?.spin || e.motor?.spin || e.laser?.spin || (e.program && e.program.kind !== 'solid'))
@@ -149,6 +149,6 @@ export function useFittingSize<T extends HTMLElement>(lights: string) {
 }
 
 /** The card a fixture is shown as, in the loop editor and on the Venue page. */
-export function Lamp({ fixture, notes, glow, text, group, className = '', style, ...rest }: { fixture: Fixture; notes: Notes; glow: Glow; text: string; group?: ReactNode } & HTMLAttributes<HTMLElement>) {
-  return <figure className={`lamp ${className}`} style={{ '--lit': glow.colour ?? 'transparent', '--level': glow.colour ? glow.level / 100 : 0, ...style } as CSSProperties} {...rest}><FixtureWidget type={typeOf(fixture, notes)} body={bodyOf(fixture, notes)} glow={glow} /><figcaption><b>{fixtureLabel(fixture, notes)}</b><small>{text}</small>{group}</figcaption><i className="meter" aria-hidden /></figure>
+export function Lamp({ fixture, context, glow, text, group, className = '', style, ...rest }: { fixture: Fixture; context: AiContext; glow: Glow; text: string; group?: ReactNode } & HTMLAttributes<HTMLElement>) {
+  return <figure className={`lamp ${className}`} style={{ '--lit': glow.colour ?? 'transparent', '--level': glow.colour ? glow.level / 100 : 0, ...style } as CSSProperties} {...rest}><FixtureWidget type={typeOf(fixture, context)} body={bodyOf(fixture, context)} glow={glow} /><figcaption><b>{fixtureLabel(fixture, context)}</b><small>{text}</small>{group}</figcaption><i className="meter" aria-hidden /></figure>
 }

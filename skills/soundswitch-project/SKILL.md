@@ -17,8 +17,8 @@ On Windows `./ssd` works the same in PowerShell and Git Bash. In PowerShell, lea
 
 ## Steps
 
-1. `ssd describe`: fixtures and what each can do, positions, attribute cues, banks, free slots and the user's notes. Always start here. If there is no `./ssd` where you are, ask the user to open the project in the app and start you with the command shown there under Work with Claude.
-2. `ssd list [text]` and `ssd show <id>`: read what exists, with the note on each. If there are loops, look at one before writing your first.
+1. `ssd describe`: fixtures and what each can do, positions, attribute cues, banks, free slots, the room with where everything in it is, and the user's AI Context. Always start here. If there is no `./ssd` where you are, ask the user to open the project in the app and start you with the command shown there under Work with Claude.
+2. `ssd list [text]` and `ssd show <id>`: read what exists, with the AI Context of each. If there are loops, look at one before writing your first.
 3. `ssd begin "<the user's request>"`: starts a change set. Once per request.
 4. Write a changes file in a temporary folder and run `ssd apply <file>`. It is all or nothing. On `ERROR`, fix what it names and apply again; `allowed:` lists valid values. Read every `WARNING` and fix it unless it is intended.
 5. `ssd sheet <loop id>` shows what every fixture does in each bar, venue by venue. Read it for every loop you made or changed.
@@ -33,15 +33,15 @@ Every key is optional. `ssd schema changes` prints the full schema.
 {
   "autoloops": [ { ...loop, "bank": 1 } ],
   "staticLooks": [ { ...look } ],
-  "positions": [ { "name": "Balcony", "aim": [ { "fixture": "fx-31", "pan": 30, "tilt": 70 } ], "note": "Over the crowd", "colour": "#FF7AC6" } ],
-  "attributeCues": [ { "name": "MH - Star Prism", "settings": [ { "fixture": "fx-31", "attribute": "Gobo", "value": 86 } ], "note": "For big moments", "colour": "#A97BFF" } ],
+  "positions": [ { "name": "Balcony", "aim": [ { "fixture": "fx-31", "pan": 30, "tilt": 70 } ], "context": "Over the crowd", "colour": "#FF7AC6" } ],
+  "attributeCues": [ { "name": "MH - Star Prism", "settings": [ { "fixture": "fx-31", "attribute": "Gobo", "value": 86 } ], "context": "For big moments", "colour": "#A97BFF" } ],
   "movementColours": { "circle": "#4CD97B" },
   "replace": { "<old position or cue id>": "<new id or name, or null>" },
-  "learned": { "fx-31": { "model": "Gobo: 0 open, 86 star (told by the user)", "note": "Left of the booth", "mount": "hanging" } },
+  "learned": { "fx-31": { "model": "Gobo: 0 open, 86 star (told by the user)", "context": "Left of the booth", "mount": "hanging" } },
   "rename": { "loop-004": "New name" },
   "buttonColours": { "loop-004": "#FF00FF", "look-007": "#FFFFFF" },
   "buttonModes": { "look-007": "press" },
-  "notesOn": { "loop-004": "Slow and warm for the first dance. The heads lead, the washes only breathe" },
+  "contextOn": { "loop-004": "Slow and warm for the first dance. The heads lead, the washes only breathe" },
   "move": [ { "loop": "loop-004", "bank": 2, "position": 1 } ],
   "moveLooks": [ { "look": "look-007", "slot": 33 } ],
   "banks": [ { "number": 2, "name": "Party" } ],
@@ -50,16 +50,17 @@ Every key is optional. `ssd schema changes` prints the full schema.
 ```
 
 - **Create:** choose a new id (lowercase words with hyphens) and omit `slot`. A new loop needs `bank`.
-- **Edit:** `ssd show <id>`, change only what is needed, and send the **whole** loop or look back with the same id. Anything you leave out is removed. Keep `slot` as shown; leave out `bank` unless the loop should move. Keep `about` as it is unless the idea of the loop changed; then bring its `note` up to date.
-- **Notes:** every loop, look, position and cue can have one: what it is for, for the user and for the next agent. See Notes below.
+- **Edit:** `ssd show <id>`, change only what is needed, and send the **whole** loop or look back with the same id. Anything you leave out is removed. Keep `slot` as shown; leave out `bank` unless the loop should move. Keep `about` as it is unless the idea of the loop changed; then bring its `context` up to date.
+- **AI Context:** every loop, look, position and cue can have it: what it is for, for the user and for the next agent. See AI Context below.
 - **Button colour:** every loop and look has a button in SoundSwitch and on the user's MIDI controller. **Give each one you create** a `buttonColour` in its `about`; the `light-designer` skill says how to choose it. For ones that exist, use `buttonColours` above, which needs no resending, and only when the user asks. It changes no lights. Black is refused, because SoundSwitch takes it as "no colour". `list` shows the colour each button has now. One you set none for keeps it.
 - **Button mode, static looks only:** `toggle` switches the look on and, pressed again, off; `press` shows it only while the button is held. **Give each look you create** a `buttonMode` in its `about`; the `light-designer` skill says which. For ones that exist, use `buttonModes` above, only when the user asks. `list` shows the mode each look has now, last on its line. Without a `buttonMode`, a button keeps that; a new look starts as `press`. When you turn a look into a different one, choose its mode, colour and the rest of `about` again. If the user says a button works wrongly but its mode here is already right, change nothing: tell them so, and that SoundSwitch gets it when they use Export in the app. Autoloops have no mode.
 - **Rename, move, delete:** use the keys above; do not resend the content. `rename` and `delete` also take position and cue ids.
 - A bank holds 32 loops. If it is full, tell the user and ask what should make room. Never delete to make room on your own. One changes file can swap loops between full banks: only the final result has to fit.
 - **Sort looks:** `moveLooks` gives looks a new slot, all at once, so two looks switch places when each gets the slot of the other. `list` shows the slots. Only when the user asks: they know their pads by place.
-- **`learned`** adds a line to the notes, and can record how a head is mounted. Use `model` for what is true for every light of the same brand and model, such as what a channel's values do: give it once, on any one of them. Use `note` for what is true only for that light, such as where it stands or a fault. Use it for confirmed facts only: what the user told you, or a DMX chart that matches the fixture. It never replaces existing notes. `manual` records the web address of a manual whose DMX map matches, if the model has none.
-- **`notes`** replaces **all** notes of the project, so use it only for what `learned` cannot do, such as the setup of a moving head, and only when the user asked for that correction. Read `project/notes.json` right before, change only those fields in a copy, send the whole object as `notes`, and check with `ssd diff` that nothing else changed. `ssd schema notes` lists the fields.
-- **What a light looks like**, for the pictures and the 3D view of the app, is in the notes too and changes no real light. `models.<model>.body` is its build: size, beam angle, LEDs on the front. `models.<model>.channels` says what the values of a channel do (`does` and `ranges`, by the attribute's name); `describe` prints it under the model, and it counts as much as the DMX map. `fixtures.<id>.place` and `rooms.<venue id>` say where lights and things stand, in metres. A truss or T-stand there carries the lights in its `holds`, left to right, where two can share a spot (`shares`), one above the other; `describe` prints this with each light, and the order is useful for chases. When the user asks you to fill these in from a manual, use `notes` as above, and leave out what the manual does not say.
+- **`learned`** adds a line to the AI Context, and can record how a head is mounted. Use `model` for what is true for every light of the same brand and model, such as what a channel's values do: give it once, on any one of them. Use `context` for what is true only for that light, such as where it stands or a fault. Use it for confirmed facts only: what the user told you, or a DMX chart that matches the fixture. It never replaces what is there. `manual` records the web address of a manual whose DMX map matches, if the model has none.
+- **`context`** replaces **all** AI Context and settings of the project's lights and room, so use it only for what `learned` cannot do, such as the setup of a moving head, and only when the user asked for that correction. Read `project/context.json` right before, change only those fields in a copy, send the whole object as `context`, and check with `ssd diff` that nothing else changed. `ssd schema context` lists the fields.
+- **`memory`** keeps, renews or removes (`null`) your own version of a long AI Context. See Memory below.
+- **What a light looks like**, for the pictures and the 3D view of the app, is in `context` too and changes no real light. `models.<model>.body` is its build: size, beam angle, LEDs on the front. `models.<model>.channels` says what the values of a channel do (`does` and `ranges`, by the attribute's name); `describe` prints it under the model, and it counts as much as the DMX map. `fixtures.<id>.place` and `rooms.<venue id>` say where lights and things stand, in metres. A truss or T-stand there carries the lights in its `holds`, left to right, where two can share a spot (`shares`), one above the other; `describe` prints this with each light, and the order is useful for chases. When the user asks you to fill these in from a manual, use `context` as above, and leave out what the manual does not say.
 
 ## Positions and attribute cues
 
@@ -68,27 +69,52 @@ These are shared building blocks: changing one changes every loop and look that 
 - **Create:** leave out `id`. A loop or look in the same file can use the new one by its exact name. Create the ones a design needs, unless `describe` already lists one that does the job.
 - **Edit:** give the `id` and only what changes. For a position, list only the heads that move. For a cue, `settings` is the complete new list.
 - **Delete:** one that is in use is refused until `replace` says what takes its place (`null` removes those events).
-- **Position:** pan and tilt in percent of the motor's range, for every moving head. `describe` turns them into an estimated direction, which depends on how each head is mounted (hanging or standing); treat it as unconfirmed where it says so. Get values from `ssd aim`, which turns a direction as seen from the room into pan and tilt: `ssd aim all=0/-30`, or per head `ssd aim fx-1=-25/15 fx-2=25/15`. It prints an `aim` list to paste. It cannot know what the beam lands on, so tell the user to check it on the real lights.
-- **When the user says the directions or pictures of a head are wrong, but the real lights are right**, leave the positions alone: the setup of the head is wrong. It is in the notes of the fixture: `mount`, `frontPan` (the pan percent that faces the room), `panRange` and `tiltRange` in degrees (540 and 270 are assumed when missing, and `describe` does not say so), and `panReversed`.
-  - Find the cause by comparing the names and notes of the positions with the directions in `describe`. Matching heads that share the same pan in positions where both point one way face the same way, so their `frontPan` should be equal. Floor positions that read as "up" suggest a `tiltRange` that is too large. "Wide" that crosses and "Cross" that opens suggest that left and right are swapped in the names of the heads: ask which one is on which side, seen from the room.
+- **Position:** pan and tilt in percent of the motor's range, for every moving head. `describe` turns them into an estimated direction, which depends on how each head is mounted (hanging or standing); treat it as unconfirmed where it says so. Get values from `ssd aim`, which turns a direction as seen from the room into pan and tilt: `ssd aim all=0/-30`, or per head `ssd aim fx-1=-25/15 fx-2=25/15`. It prints an `aim` list to paste.
+- **When the room is modelled, aim at what is in it:** `ssd aim all=@crowd`, `ssd aim fx-1=@booth:left fx-2=@booth:right` (parts: `:left`, `:right`, `:front`, `:back`, `:top`), or a point in metres, `fx-1=@1.5,4,0`. Every head gets values of its own from where it stands. It says when something is in the way. See The room below. Either way, tell the user to check it on the real lights: the model is only as exact as what they entered.
+- **When the user says the directions or pictures of a head are wrong, but the real lights are right**, leave the positions alone: the setup of the head is wrong. It is in the settings of the fixture: `mount`, `frontPan` (the pan percent that faces the room), `panRange` and `tiltRange` in degrees (540 and 270 are assumed when missing, and `describe` does not say so), and `panReversed`.
+  - Find the cause by comparing the names and AI Context of the positions with the directions in `describe`. Matching heads that share the same pan in positions where both point one way face the same way, so their `frontPan` should be equal. Floor positions that read as "up" suggest a `tiltRange` that is too large. "Wide" that crosses and "Cross" that opens suggest that left and right are swapped in the names of the heads: ask which one is on which side, seen from the room.
   - Take the ranges from the manual for the model, never from a similar light.
-  - Correct it with `notes` (above), or point the user to **The picture points the wrong way?** on the Venue page of the app. Then read the directions in `describe` again. It moves no light, but changes what `ssd aim` gives from now on.
-- **Attribute cue:** raw 0-255 values. What a number does depends on the fixture. Look in the notes on its model and on the fixture, and in existing cues, then in the DMX map or manual the user gave for the model (`describe` shows them), then in its DMX chart on the web. The channels of a map must match the ones in `describe`. If none has it, ask the user and wait. Never use a guessed value. Save the answer with `learned`. A cue that switches something on needs a partner that switches it off.
-- Read their notes before choosing one. If existing ones have none, their name and values are all you know.
+  - Correct it with `context` (above), or point the user to **The picture points the wrong way?** on the Venue page of the app. Then read the directions in `describe` again. It moves no light, but changes what `ssd aim` gives from now on.
+- **Attribute cue:** raw 0-255 values. What a number does depends on the fixture. Look in the AI Context of its model and of the fixture, and in existing cues, then in the DMX map or manual the user gave for the model (`describe` shows them), then in its DMX chart on the web. The channels of a map must match the ones in `describe`. If none has it, ask the user and wait. Never use a guessed value. Save the answer with `learned`. A cue that switches something on needs a partner that switches it off.
+- Read their AI Context before choosing one. If existing ones have none, their name and values are all you know.
 
-## Notes: what each one is for
+## The room
 
-A note is where the next round of changes starts. It is kept with the project only and never reaches SoundSwitch, so write it for whoever works on this next.
+The user can model the space in the app (**Live show**, **Arrange the room**). `describe` then prints THE ROOM, always up to date: its size and AI Context, the lights grouped by the truss or T-stand they are on (in order, with which is above which) or on their own, the other things, how all of these stand relative to each other, and from each moving head the turn, height and distance to every thing. All in metres and as seen from the audience: x to the right of the middle, y from the back wall towards the audience, z up. Behind each position it says what the beam lands on.
 
-- **Where:** `about.note` in a loop or look, `note` on a position or cue. `list` and `describe` show them at the end of the line, `show` in full. For one that exists, `notesOn` sets it without resending the rest, and takes the id of any of the four.
-- **Before you change something, read its note** and take it as the goal, unless the user now says otherwise. If it has none, work out the goal from the name, `about` and the content.
-- **Write one for everything you create**, in 2 to 4 plain sentences: the goal (which moment, how it should feel), the idea that carries it (who leads, what is held back), and what must stay when it is changed. For a position or cue: what it looks like, when to use it, and the cue that ends it. Do not list events, beats or values: those can be read from the content. `request` is what the user asked for, the note is what you made of it.
-- **After a change, bring it up to date** when the goal or idea changed, and add what the user told you about it ("too busy for dinner"), as that is worth the most next time. Send the complete text, since it replaces the old one. Keep what the user wrote that still holds. Leaving `note` out keeps the old one; an empty text removes it.
-- Do not add notes to things the request is not about, unless the user asks for it.
+- **Design positions from it.** Choose what a head should reach and get the values with `ssd aim ...=@...`. A name such as "Balcony" or "Bar" should match a thing or a point there.
+- **Read the distances.** A near target gives a small, bright spot and a far one a wide, dim one. Two heads at different distances from the same target differ in both, and in how fast a movement of the same size crosses it.
+- **Mind what is in between and beyond.** A target that is behind something will stay dark, and a beam that misses goes on to what is behind it: keep people, screens and mirrors in mind. `@crowd` aims at the chest; anything at the height of the eyes that lingers is glare.
+- **Follow the AI Context of the room and of the things in it**, such as "keep beams off the mirror". It outranks what the numbers would allow.
+- Lights marked "(assumed)" have not been placed by the user, and "not modelled yet" means you know no distances: use directions, and ask where things are if the design depends on it. Suggest modelling the room once, when it would help; do not insist.
+- The room belongs to the user. Change it only when they ask, with `context`.
+
+## AI Context: what each one is for
+
+AI Context is where the next round of changes starts. It is kept with the project only and never reaches SoundSwitch, so write it for whoever works on this next.
+
+- **Where:** `about.context` in a loop or look, `context` on a position or cue. `list` and `describe` show them at the end of the line, `show` in full. For one that exists, `contextOn` sets it without resending the rest, and takes the id of any of the four.
+- **Before you change something, read its AI Context** and take it as the goal, unless the user now says otherwise. If it has none, work out the goal from the name, `about` and the content.
+- **Write it for everything you create**, in 2 to 4 plain sentences: the goal (which moment, how it should feel), the idea that carries it (who leads, what is held back), and what must stay when it is changed. For a position or cue: what it looks like, when to use it, and the cue that ends it. Do not list events, beats or values: those can be read from the content. `request` is what the user asked for, the context is what you made of it.
+- **After a change, bring it up to date** when the goal or idea changed, and add what the user told you about it ("too busy for dinner"), as that is worth the most next time. Send the complete text, since it replaces the old one. Keep what the user wrote that still holds. Leaving `context` out keeps the old one; an empty text removes it.
+- Do not add AI Context to things the request is not about, unless the user asks for it.
+
+### Memory: a long context, made short for agents
+
+The user writes in their own way, and a long text is read by every agent, every time. When you have worked with one, you can keep a **memory** of it: the same in the form that serves the next agent best. From then on `describe`, `list`, `show` and `sheet` give the memory, marked as such, instead of the text. The user still sees and edits their own text, and can view and reset your memory in the app.
+
+- **Only where it saves something.** Most AI Context is short and clear, and needs none. `describe` ends with a list of long ones without a memory. Make one for those you had to read closely for this request, not for all of them.
+- **Work from the original**, with `ssd context <id>`, never from an older memory. Without an id it lists everything that has AI Context.
+- **Lose nothing that matters:** every fact, value, limit, "never" and "only when", and who said it when it says so. Drop repetition, politeness and what any agent knows. Add nothing: no guesses, no ideas of your own, no facts from elsewhere. New facts go into the context itself, with `learned` or `contextOn`.
+- **Write it as short lines, one fact each**, in the words the project uses for its channels and things. If it would not come out clearly shorter, or something is unclear or contradicts itself, make none and ask the user.
+- **Save it** in the same change set: `"memory": { "model:Chauvet Kinta FX ILS": "Laser: 10-49 red\n..." }`. The id is that of a loop, look, position, cue or fixture, or `general`, `model:<brand and model>` or `room:<venue id>`, as `describe` prints them.
+- **For a room**, it covers the text on the room and on all things in it. Leave out places and distances: `describe` always gives the current ones.
+- **It ends by itself when the text changes**, whoever changes it, also with your own `learned` or `contextOn`. A `memory` in the same file is stored after those, so write it for the new text.
+- If the user says an agent misunderstood something, compare the two with `ssd context <id>`. A wrong memory is removed with `null`, or replaced.
 
 ## Colours on the timeline
 
-In the app, the user reads a loop by shape and colour: a pin is a position, a hexagon an attribute cue, a capsule a movement, stripes a strobe. Each position, cue and movement shape has one colour, the same in every loop, and **the colour says what it is for**. It is kept with the notes, never reaches SoundSwitch, and is neither a colour of light nor a button colour.
+In the app, the user reads a loop by shape and colour: a pin is a position, a hexagon an attribute cue, a capsule a movement, stripes a strobe. Each position, cue and movement shape has one colour, the same in every loop, and **the colour says what it is for**. It is kept with the AI Context, never reaches SoundSwitch, and is neither a colour of light nor a button colour.
 
 | Colour | Means | Use it for |
 |---|---|---|
@@ -112,7 +138,7 @@ In the app, the user reads a loop by shape and colour: a pin is a position, a he
 ```json
 {
   "schema": "autoloop/v1", "id": "gold-pulse", "name": "Gold Pulse", "bank": 1, "lengthBeats": 64,
-  "about": { "note": "Elegant gold for the hour before midnight: rich, never frantic. The washes pulse, one head answers in white from the middle on. Keep it free of other colours.", "request": "elegant gold", "energy": "mid", "tags": ["nye"], "buttonColour": "#FFB000" },
+  "about": { "context": "Elegant gold for the hour before midnight: rich, never frantic. The washes pulse, one head answers in white from the middle on. Keep it free of other colours.", "request": "elegant gold", "energy": "mid", "tags": ["nye"], "buttonColour": "#FFB000" },
   "main": {
     "intensity": [ { "beat": 0, "percent": 100 }, { "beat": 2, "percent": 40 }, { "beat": 4, "percent": 100 } ],
     "colour": [ { "from": 0, "to": 32, "start": "#FFD700", "end": "#FF9000" }, { "from": 32, "to": 64, "start": "#FF9000", "end": "#FFD700" } ],
@@ -162,7 +188,7 @@ Most projects have one venue and no groups; `describe` then does not mention the
 ## Static look
 
 ```json
-{ "schema": "static-look/v1", "id": "warm-dinner", "name": "Warm Dinner", "about": { "note": "Warm light for dinner and speeches. Faces stay visible and nothing moves.", "buttonColour": "#FF8000", "buttonMode": "toggle" },
+{ "schema": "static-look/v1", "id": "warm-dinner", "name": "Warm Dinner", "about": { "context": "Warm light for dinner and speeches. Faces stay visible and nothing moves.", "buttonColour": "#FF8000", "buttonMode": "toggle" },
   "fixtures": [
     { "fixture": "fx-51", "intensity": 60, "colour": "#FFB060" },
     { "fixture": "fx-31", "intensity": 40, "colour": "#FFA500", "position": "<position id>", "attributes": { "Gobo": 0 } } ] }
@@ -177,6 +203,6 @@ SoundSwitch shows looks in 4 banks of 32: slots 1-32 are bank 1, 33-64 bank 2, 6
 - A look listed as "(empty)" does nothing. Ignore it unless the user asks for it.
 - Fixtures, venues and the DMX patch are read-only. If a request needs a fixture that is not there, say so and offer the closest thing the rig can do. Never invent an id.
 - If `describe` shows a fixture as "information only", its DMX map was typed in by hand and it cannot be controlled.
-- Notes on fixtures and the venue in `describe` come from the user. Follow them.
+- The AI Context of fixtures, the room and the venue in `describe` comes from the user, also where a memory stands for it. Follow it.
 - **`max 60%` and `DO NOT STROBE`** in `describe` are limits the user set. `apply` does not warn when `main` takes a light above its maximum: give that light its own intensity track that stays below it. For a light that must not strobe, leave strobe off `main` and put it on the tracks of the others.
 - **`control group`** in `describe` is SoundSwitch's own switch for turning lights on and off by hand. It is information only: a track cannot use it. Tracks take the ids under GROUPS.

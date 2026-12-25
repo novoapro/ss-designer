@@ -8,6 +8,7 @@ import { Home } from './screens/Home'
 import { Live } from './screens/Live'
 import { Looks } from './screens/Looks'
 import { Overview } from './screens/Overview'
+import { Memories } from './ai-context'
 import { Palette } from './palette'
 import { ask, Dialog, Questions } from './dialog'
 import { mark, pulse, settle, travel } from './motion'
@@ -133,7 +134,7 @@ function Project({ id, tab, item }: { id: string; tab: Tab; item: string | undef
         {pending && !importing && tab !== 'export' && <p className="banner" role="status">This project was changed in SoundSwitch. Import that first, so you work on the latest version. <button onClick={bringIn}>Import the changes</button></p>}
         {outdated && <Dialog title="Update the AI skills and rules?" cancel="Later" onCancel={() => setLater(true)} actions={<button className="primary" disabled={skillsBusy} onClick={() => void updateSkills()}>Update now</button>}><p>The ones in this project are out of date. Update them so Claude works with the latest version and only needs this folder.</p>{edited}</Dialog>}
         {importing && !outdated && <Import id={id} start={startImport} close={(mark) => { seen.current = mark ?? pending; setImporting(false) }} />}
-        {!loaded || !project ? !message && <Waiting /> : <div className="screen" key={`${epoch} ${at}`} inert={locked > 0}><Palette value={{ colours: loaded.project.notes.palette, change: (edit) => void save((now) => ({ notes: { ...now.notes, palette: edit(now.notes.palette) } }), { keep: true }) }}>
+        {!loaded || !project ? !message && <Waiting /> : <div className="screen" key={`${epoch} ${at}`} inert={locked > 0}><Memories value={{ project: loaded.project, save }}><Palette value={{ colours: loaded.project.context.palette, change: (edit) => void save((now) => ({ context: { ...now.context, palette: edit(now.context.palette) } }), { keep: true }) }}>
           {tab === 'venue' && <Overview id={id} project={project} whole={loaded.project} save={save} loaded={loaded} />}
           {tab === 'live' && <Live project={project} whole={loaded.project} save={save} item={item} />}
           {tab === 'autoloops' && <Autoloops buttons={loaded.buttons.colours} whole={loaded.project} project={project} save={save} open={item} setOpen={setOpen} />}
@@ -142,7 +143,7 @@ function Project({ id, tab, item }: { id: string; tab: Tab; item: string | undef
           {tab === 'cues' && <Cues key="cues" tab="attributeCues" whole={loaded.project} project={project} save={save} open={item} setOpen={setOpen} />}
           {tab === 'changes' && <ChangesScreen id={id} loaded={loaded} undo={() => void undo()} />}
           {tab === 'export' && <Export id={id} loaded={loaded} bringIn={() => setImporting(true)} reload={async () => { await reload(true); setInfo((await api.list()).find((p) => p.id === id)) }} />}
-        </Palette></div>}
+        </Palette></Memories></div>}
         {/* Inside the content column, so a message never lands over the navigation. */}
         {message && <div className={`toast ${message.error ? 'error' : message.issues.length ? '' : 'quiet'}`} role={message.error ? 'alert' : 'status'}><div className="row between"><span className="toast-text"><Icon name={message.error || message.issues.length ? 'warn' : 'check'} /><span>{message.text}</span></span><span className="row">{message.undo !== undefined && message.undo === loaded?.revision && <button onClick={() => void undo()}>Undo</button>}<button className="icon-button" aria-label="Dismiss" onClick={() => setMessage(undefined)}><Icon name="close" /></button></span></div><Issues issues={message.issues} />{!message.error && !message.issues.length && <i className="toast-time" key={message.text + (message.undo ?? '')} aria-hidden />}</div>}
       </div>

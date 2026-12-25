@@ -84,9 +84,9 @@ At the strongest moment of each phrase, stop the loop in your mind and look at t
 - **Edge:** what is left dark around it?
 - **Weight:** symmetrical and calm, or leaning and tense? On purpose?
 
-Light surfaces as well as air. Notes that mention walls, trees, a ceiling, a pergola or a bar are giving you a canvas.
+Light surfaces as well as air. AI Context that mentions walls, trees, a ceiling, a pergola or a bar, or a room that has them, gives you a canvas.
 
-**Zones.** People dance, eat, drink and talk in different places, and each needs its own light. Use what the notes and positions say about where those are: energy on the floor, warmth and low level where people sit, nothing sharp at the bar.
+**Zones.** People dance, eat, drink and talk in different places, and each needs its own light. Use what the room, the AI Context and the positions say about where those are: energy on the floor, warmth and low level where people sit, nothing sharp at the bar.
 
 ## 6. Colour with a reason
 

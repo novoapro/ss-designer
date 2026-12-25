@@ -3,9 +3,9 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { bodyOf, GOBOS, typeFor, type FullBody } from '../../../../packages/model/src/body.ts'
 import { headSetup, restAim, type HeadSetup, type MotorAim } from '../../../../packages/model/src/direction.ts'
 import type { FixtureType } from '../../../../packages/model/src/fixture-type.ts'
-import { holderOf, placesOf, type Place, type Room, type RoomObject } from '../../../../packages/model/src/room.ts'
+import { OBJECT_COLOURS, holderOf, placesOf, type Place, type Room, type RoomObject } from '../../../../packages/model/src/room.ts'
 import { effectsOf, lampColour, programColour, strobeOn, type Signal } from '../../../../packages/model/src/simulate.ts'
-import type { Fixture, Notes, Project } from '../api'
+import type { Fixture, AiContext, Project } from '../api'
 import { goboSheet } from './gobos'
 import { AIR_FRAGMENT, AIR_VERTEX, BLOOM_FRAGMENT, FINAL_FRAGMENT, FRONT_FRAGMENT, FRONT_VERTEX, PUFF_FRAGMENT, PUFF_VERTEX, SCREEN_VERTEX, SURFACE_FRAGMENT, SURFACE_VERTEX, TEXELS } from './shaders'
 
@@ -15,7 +15,6 @@ export interface Options { /** Shows strobes as real flashes. */ flash: boolean;
 export interface Picked { kind: 'light' | 'object'; id: string }
 const MOST_BEAMS = 160, MOST_PUFFS = 140, RAD = Math.PI / 180, GLSL3 = THREE.GLSL3
 const HOUSING = { black: 0x15171b, grey: 0x50565e, silver: 0x9aa1a9, white: 0xd8dadd }
-const BASES: Record<RoomObject['kind'], number> = { booth: 0x23262d, stage: 0x2c2723, truss: 0x8d949c, 't-stand': 0x3b3f46, speaker: 0x17181b, table: 0x57432f, bar: 0x4a3626, screen: 0x0c0d10, wall: 0x6a6a6c, pillar: 0x7a7a7c, crowd: 0x3a3d46 }
 /** Pan and tilt motors need time: about this many degrees a second at most. */
 const PAN_SPEED = 260, TILT_SPEED = 190
 
@@ -42,10 +41,10 @@ export class RoomEngine {
   private screen = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); private screenScene = new THREE.Scene(); private flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
   private bloomMaterial: THREE.ShaderMaterial; private finalMaterial: THREE.ShaderMaterial
   private lamps = new Map<string, Lamp>(); private objects = new Map<string, THREE.Object3D>(); private people: THREE.InstancedMesh[] = []
-  private room: Room | undefined; private project: Pick<Project, 'venue' | 'notes'> | undefined; private layout = ''
+  private room: Room | undefined; private project: Pick<Project, 'venue' | 'context'> | undefined; private layout = ''
   private smoke: { at: THREE.Vector3; speed: THREE.Vector3; age: number; life: number; size: number; colour: THREE.Color }[] = []; private thick = 0; private owed = new Map<string, number>()
   private dirty = true; private flying: { from: THREE.Vector3; to: THREE.Vector3; lookFrom: THREE.Vector3; lookTo: THREE.Vector3; t: number } | undefined
-  private slow = 0; private quality = 2; private chosen: Picked | undefined
+  private slow = 0; private quality = 2; private chosen: Picked | undefined; private outline: THREE.Group | undefined
   /** How many lights gave light in the last picture. */
   lit = 0
 
@@ -85,14 +84,14 @@ export class RoomEngine {
 
   // ---------------------------------------------------------------- what stands in the room
 
-  private surface(base: number, extra: Uniforms = {}, side: THREE.Side = THREE.FrontSide) {
+  private surface(base: THREE.ColorRepresentation, extra: Uniforms = {}, side: THREE.Side = THREE.FrontSide) {
     return new THREE.ShaderMaterial({ glslVersion: GLSL3, vertexShader: SURFACE_VERTEX, fragmentShader: SURFACE_FRAGMENT, side, uniforms: { ...this.shared, base: { value: new THREE.Color(base) }, grid: { value: 0 }, shine: { value: 0.03 }, chosen: { value: 0 }, ...extra } })
   }
   private box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); return b }
   private bar(a: THREE.Vector3, b: THREE.Vector3, r: number, m: THREE.Material) { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 8), m); c.position.copy(a).lerp(b, 0.5); c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); return c }
 
   private thing(o: RoomObject, open: boolean): THREE.Object3D {
-    const g = new THREE.Group(), m = this.surface(BASES[o.kind]), { width: w, height: h, depth: d } = o
+    const people = o.kind === 'crowd', g = new THREE.Group(), m = this.surface(people ? 0xffffff : o.colour ?? OBJECT_COLOURS[o.kind]), { width: w, height: h, depth: d } = o
     g.position.set(o.x, o.z, o.y); g.rotation.y = (o.turn ?? 0) * RAD
     switch (o.kind) {
       case 'truss': {
@@ -121,27 +120,35 @@ export class RoomEngine {
     g.traverse((x) => { x.userData.picked = { kind: 'object', id: o.id } satisfies Picked })
     return g
   }
+  private edges(o: RoomObject): THREE.Group {
+    const g = new THREE.Group(), m = this.surface(0xffa030, { chosen: { value: 1.6 } }), w = o.width / 2 + 0.03, d = o.depth / 2 + 0.03, h = (o.kind === 'truss' ? Math.max(o.height, o.depth) : o.height) + 0.03, v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
+    for (const a of [-1, 1]) for (const b of [-1, 1]) g.add(this.bar(v(-w, a < 0 ? 0 : h, b * d), v(w, a < 0 ? 0 : h, b * d), 0.008, m), this.bar(v(a * w, b < 0 ? 0 : h, -d), v(a * w, b < 0 ? 0 : h, d), 0.008, m), this.bar(v(a * w, 0, b * d), v(a * w, h, b * d), 0.008, m))
+    g.traverse((x) => { x.userData.picked = { kind: 'object', id: o.id } satisfies Picked })
+    return g
+  }
   /** Dancers, always in the same places. */
   private crowd(o: RoomObject, material: THREE.ShaderMaterial): THREE.InstancedMesh[] {
     const n = Math.min(180, Math.max(1, Math.round(o.width * o.depth * 0.9))), torso = new THREE.LatheGeometry([[0.001, 1.47], [0.05, 1.47], [0.06, 1.42], [0.17, 1.37], [0.2, 1.3], [0.175, 1.1], [0.145, 0.98], [0.165, 0.84], [0.13, 0.78]].map(([x, y]) => new THREE.Vector2(x, y)).reverse(), 14), head = new THREE.SphereGeometry(0.1, 14, 12), legs = new THREE.CylinderGeometry(0.15, 0.09, 0.82, 10)
     torso.scale(1.12, 1, 0.66); head.scale(0.92, 1.18, 1); head.translate(0, 1.6, 0); legs.scale(1.05, 1, 0.7); legs.translate(0, 0.41, 0)
     // Half of them have an arm up, the others let them hang.
     const arm = (up: boolean, side: number) => { const g = new THREE.CapsuleGeometry(0.042, 0.5, 3, 8); g.translate(0, up ? 0.27 : -0.27, 0); g.rotateZ(side * (up ? -0.3 : 0.14)); g.translate(side * 0.21, 1.33, 0); return g }
-    const body = torso
+    const body = torso, usual = new THREE.Color(OBJECT_COLOURS.crowd)
     const parts = [body, head, legs, arm(false, -1), arm(true, 1), arm(false, 1)].map((x) => new THREE.InstancedMesh(x, material, n)), one = new THREE.Matrix4(), turn = new THREE.Quaternion(), cols = Math.max(1, Math.round(Math.sqrt((n * o.width) / o.depth))), rows = Math.ceil(n / cols)
     for (let i = 0; i < n; i++) {
       const x = (((i % cols) + 0.5 + (random(i) - 0.5) * 0.7) / cols - 0.5) * o.width, z = ((Math.floor(i / cols) + 0.5 + (random(i + 500) - 0.5) * 0.7) / rows - 0.5) * o.depth, tall = (0.9 + random(i + 900) * 0.16) * (o.height / 1.75)
       turn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI + (random(i + 70) - 0.5) * 1.6); one.compose(new THREE.Vector3(x, 0, z), turn, new THREE.Vector3(1, tall, 1))
       const cloth = new THREE.Color().setHSL(random(i + 33), 0.25, 0.35 + random(i + 21) * 0.5), skin = new THREE.Color().setHSL(0.07, 0.4, 0.45 + random(i + 44) * 0.8)
       const lifted = random(i + 61) > 0.5, gone = new THREE.Matrix4().makeScale(0, 0, 0)
+      if (o.colour) cloth.set(o.colour).multiplyScalar(0.55 + random(i + 21) * 0.45); else cloth.multiply(usual)
+      skin.multiply(usual)
       parts.forEach((p, k) => { p.setMatrixAt(i, k === (lifted ? 5 : 4) ? gone : one); p.setColorAt(i, k === 1 ? skin : k === 2 ? cloth.clone().multiplyScalar(0.6) : cloth) })
     }
     parts.forEach((p) => { p.userData.home = Array.from({ length: n }, (_, i) => { p.getMatrixAt(i, one); return one.elements[13]! }); p.frustumCulled = false }); this.people.push(...parts)
     return parts
   }
 
-  private lampOf(f: Fixture, notes: Notes, place: Required<Place>, room: Room): Lamp {
-    const type = typeFor(f, notes), body = bodyOf(f, notes), moves = f.capabilities.position, root = new THREE.Group(), shell = this.surface(HOUSING[body.housing], { shine: { value: 0.12 } }), dark = this.surface(0x0b0c0e, { shine: { value: 0.1 } }), [w, h, d] = [body.width / 100, body.height / 100, body.depth / 100]
+  private lampOf(f: Fixture, context: AiContext, place: Required<Place>, room: Room): Lamp {
+    const type = typeFor(f, context), body = bodyOf(f, context), moves = f.capabilities.position, root = new THREE.Group(), shell = this.surface(HOUSING[body.housing], { shine: { value: 0.12 } }), dark = this.surface(0x0b0c0e, { shine: { value: 0.1 } }), [w, h, d] = [body.width / 100, body.height / 100, body.depth / 100]
     root.position.set(place.x, place.z, place.y)
     const lamp: Lamp = { fixture: f, type, body, place, root, materials: [shell, dark], front: undefined, rest: undefined, gobo: 0, cycle: 0, prism: 0, motor: 0, laser: 0 }
     const front = (fw: number, fh: number, round: boolean, z: number) => {
@@ -152,7 +159,7 @@ export class RoomEngine {
     }
     const across = (r1: number, r2: number, long: number, m: THREE.Material, z = 0) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, long, 24), m); c.rotation.x = Math.PI / 2; c.position.z = z; return c }
     if (moves) {
-      const setup = headSetup(this.project!.venue, notes, f.id), up = setup.mount === 'hanging' ? 1 : -1, r = Math.min(w, h) * 0.36, yoke = new THREE.Group(), head = new THREE.Group(), drop = h * 0.5
+      const setup = headSetup(this.project!.venue, context, f.id), up = setup.mount === 'hanging' ? 1 : -1, r = Math.min(w, h) * 0.36, yoke = new THREE.Group(), head = new THREE.Group(), drop = h * 0.5
       Object.assign(lamp, { yoke, head, setup, rest: restAim(setup) })
       root.add(this.box(w, h * 0.2, w * 0.9, shell, 0, up * drop, 0), this.box(w * 0.4, h * 0.03, 0.01, dark, 0, up * drop, w * 0.455))
       yoke.add(this.box(w * 0.98, h * 0.08, d * 0.45, shell, 0, up * h * 0.36, 0)); for (const x of [-1, 1]) yoke.add(this.box(w * 0.13, h * 0.46, d * 0.42, shell, x * w * 0.44, up * h * 0.14, 0))
@@ -165,7 +172,7 @@ export class RoomEngine {
       if (type === 'smoke') { const nozzle = across(0.03, 0.035, 0.09, dark, d / 2 + 0.04); nozzle.position.y = h * 0.32; root.add(nozzle) }
       const mark = this.box(w * 1.12, 0.02, 0.03, dark); mark.position.y = 0; root.add(mark)
       // Held up by something: a stand from below, unless it is on a truss or T-stand, or a truss or the ceiling is near.
-      const hangs = (this.project!.notes.fixtures[f.id]?.mount ?? (type === 'derby' || type === 'laser' || place.z > room.height - 1.1 ? 'hanging' : 'standing')) === 'hanging'
+      const hangs = (this.project!.context.fixtures[f.id]?.mount ?? (type === 'derby' || type === 'laser' || place.z > room.height - 1.1 ? 'hanging' : 'standing')) === 'hanging'
       if (!hangs && place.z > 0.5 && !holderOf(room, f.id)) {
         const pole = new THREE.Group(); pole.position.set(place.x, 0, place.y); const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z)
         pole.add(this.bar(v(0, 0, 0), v(0, place.z - h / 2, 0), 0.018, dark)); for (let i = 0; i < 3; i++) pole.add(this.bar(v(0, 0.5, 0), v(Math.sin(i * 2.09) * 0.38, 0.01, Math.cos(i * 2.09) * 0.38), 0.011, dark))
@@ -179,8 +186,8 @@ export class RoomEngine {
 
   private stopped = 1
   /** Builds what has changed: lights and things keep turning while others are moved. */
-  build(project: Pick<Project, 'venue' | 'notes'>, room: Room) {
-    const first = !this.room, places = placesOf(project.venue.fixtures, project.notes, room), layout = JSON.stringify([room, [...places], project.venue.fixtures.map((f) => [f.id, bodyOf(f, project.notes), typeFor(f, project.notes), headSetup(project.venue, project.notes, f.id)])])
+  build(project: Pick<Project, 'venue' | 'context'>, room: Room) {
+    const first = !this.room, places = placesOf(project.venue.fixtures, project.context, room), layout = JSON.stringify([{ ...room, context: undefined, objects: room.objects.map((o) => ({ ...o, context: undefined })) }, [...places], project.venue.fixtures.map((f) => [f.id, bodyOf(f, project.context), typeFor(f, project.context), headSetup(project.venue, project.context, f.id)])])
     this.project = project; this.dirty = true
     if (layout === this.layout) return
     this.layout = layout; this.room = room; this.people = []
@@ -190,9 +197,9 @@ export class RoomEngine {
     if (!room.open) { const walls = this.box(room.width, room.height, room.depth, this.surface(0x75737a, { shine: { value: 0 } }, THREE.BackSide), 0, room.height / 2, room.depth / 2); walls.position.y -= 0.004; this.world.add(walls) }
     this.objects = new Map(room.objects.map((o) => { const t = this.thing(o, !!room.open); this.world.add(t); return [o.id, t] }))
     const old = this.lamps; this.lamps = new Map()
-    for (const f of project.venue.fixtures) { const lamp = this.lampOf(f, project.notes, places.get(f.id)!, room), was = old.get(f.id); if (was) { Object.assign(lamp, { gobo: was.gobo, cycle: was.cycle, prism: was.prism, motor: was.motor, laser: was.laser }); if (was.aim) lamp.aim = was.aim } this.lamps.set(f.id, lamp) }
+    for (const f of project.venue.fixtures) { const lamp = this.lampOf(f, project.context, places.get(f.id)!, room), was = old.get(f.id); if (was) { Object.assign(lamp, { gobo: was.gobo, cycle: was.cycle, prism: was.prism, motor: was.motor, laser: was.laser }); if (was.aim) lamp.aim = was.aim } this.lamps.set(f.id, lamp) }
     // Set once for the rig, as on a camera: a big one would burn out to white. Not by the moment, so dark stays dark and full stays full.
-    const all = project.venue.fixtures.filter((f) => typeFor(f, project.notes) !== 'smoke').reduce((sum, f) => sum + (bodyOf(f, project.notes).watts / 100) ** 0.6, 0)
+    const all = project.venue.fixtures.filter((f) => typeFor(f, project.context) !== 'smoke').reduce((sum, f) => sum + (bodyOf(f, project.context).watts / 100) ** 0.6, 0)
     this.stopped = Math.max(1, all / 9) ** -0.8; this.finalMaterial.uniforms.exposure!.value = 1.15 * this.stopped
     this.airUniforms.longest!.value = Math.min(30, Math.hypot(room.width, room.depth, room.height) * (room.open ? 1.6 : 1.05))
     if (first) this.look('front', true)
@@ -236,7 +243,11 @@ export class RoomEngine {
   where(p: Picked): { x: number; y: number } | undefined { const o = p.kind === 'light' ? this.lamps.get(p.id)?.root : this.objects.get(p.id); if (!o) return undefined; const v = o.position.clone().project(this.camera), b = this.canvas.getBoundingClientRect(); return { x: b.left + ((v.x + 1) / 2) * b.width, y: b.top + ((1 - v.y) / 2) * b.height } }
   choose(p: Picked | undefined) {
     this.chosen = p; this.dirty = true
-    for (const g of [this.world, this.lights]) g.traverse((x) => { const own = x.userData.picked as Picked | undefined, u = x instanceof THREE.Mesh && (x.material as THREE.ShaderMaterial).uniforms; if (u && u.chosen) u.chosen.value = p && own?.id === p.id && own.kind === p.kind ? 1 : 0 })
+    this.outline?.traverse((x) => { if (x instanceof THREE.Mesh) { x.geometry.dispose(); (x.material as THREE.Material).dispose() } }); this.outline?.removeFromParent(); this.outline = undefined
+    // A thing gets a frame around it, so its own colour can still be seen; a light glows.
+    const thing = p?.kind === 'object' ? this.room?.objects.find((o) => o.id === p.id) : undefined
+    if (thing) { this.outline = this.edges(thing); this.objects.get(thing.id)!.add(this.outline) }
+    this.lights.traverse((x) => { const own = x.userData.picked as Picked | undefined, u = x instanceof THREE.Mesh && (x.material as THREE.ShaderMaterial).uniforms; if (u && u.chosen) u.chosen.value = p && own?.id === p.id && own.kind === p.kind ? 1 : 0 })
   }
 
   // ---------------------------------------------------------------- light
@@ -250,7 +261,7 @@ export class RoomEngine {
   private power(watts: number, angle: number) { return 0.62 * (watts / 100) ** 0.6 * Math.max(0.012, 2 * Math.PI * (1 - Math.cos((Math.min(170, angle) / 2) * RAD))) ** -0.62 }
 
   private light(l: Lamp, s: Signal, at: number, dt: number, o: Options) {
-    const f = l.fixture, fx = effectsOf(f, this.project!.notes, s.values), b = l.body, flashing = (speed: number) => (speed <= 0 ? 1 : o.flash ? (strobeOn(speed, at) ? 1 : 0) : 0.6)
+    const f = l.fixture, fx = effectsOf(f, this.project!.context, s.values), b = l.body, flashing = (speed: number) => (speed <= 0 ? 1 : o.flash ? (strobeOn(speed, at) ? 1 : 0) : 0.6)
     const given = s.colour ?? (s.level > 0 ? lampColour(f) : undefined), run = fx.program, level = (s.level / 100) ** 1.25 * flashing(s.strobe), base = linear(given ?? '#000000')
     // What turns by itself goes on from where it was, whatever its speed becomes.
     l.gobo += fx.goboSpin * 0.8 * dt; l.cycle += Math.abs(fx.goboCycle) * 3 * dt; l.prism += (fx.prism?.spin ?? 0) * 0.7 * dt; l.motor += (fx.motor?.spin ?? 0) * 0.45 * dt; l.laser += (fx.laser?.spin ?? 0) * 0.4 * dt

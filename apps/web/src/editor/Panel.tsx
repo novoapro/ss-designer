@@ -30,7 +30,7 @@ export function Inspector({ project, onTone, chosen, length, onChange, onDelete,
         {i.kind === 'cues' && <label className="field"><span>Attribute cue</span><select aria-label="Attribute cue" value={e.cue} onChange={(x) => set({ cue: x.target.value })}>{project.venue.attributeCues.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
         {i.kind === 'movements' && <><label className="field"><span>Shape</span><select aria-label="Shape" value={e.shape} onChange={(x) => set({ shape: x.target.value as Ev['shape'] & string })}>{SHAPES.map((s) => <option key={s} value={s}>{shapeName(s)}</option>)}</select></label>{pair('speed', 'Speed')}{pair('size', 'Size')}
           <label className="check"><input type="checkbox" checked={!!e.reverse} onChange={(x) => { const { reverse: _r, ...rest } = e; onChange(i.id, x.target.checked ? { ...rest, reverse: true } : rest) }} />Reverse direction</label>
-          <ToneField value={project.notes.eventColours?.[e.shape!]} auto={autoTone(project, 'movements', e.shape!)} onChange={(c) => onTone(e.shape!, c)} /></>}
+          <ToneField value={project.context.eventColours?.[e.shape!]} auto={autoTone(project, 'movements', e.shape!)} onChange={(c) => onTone(e.shape!, c)} /></>}
       </div>}
     </section>
   )
@@ -42,7 +42,7 @@ export function SpanPanel({ project, span, target, onFill, onRandom, onClear }: 
   return (
     <section className="inspector beats" aria-label="Selected beats">
       <header><h2>Empty selection</h2><button className="icon-button" aria-label="Let go of the selection" title="Let go (Escape)" onClick={onClear}><Icon name="close" /></button></header>
-      <p className="muted"><b>{target ? target.members ? target.name : fixtureLabel(target as Fixture, project.notes) : 'Main track'}</b> · bar {barBeat(span.from)} to {barBeat(span.to)} · {beats} beat{beats === 1 ? '' : 's'}</p>
+      <p className="muted"><b>{target ? target.members ? target.name : fixtureLabel(target as Fixture, project.context) : 'Main track'}</b> · bar {barBeat(span.from)} to {barBeat(span.to)} · {beats} beat{beats === 1 ? '' : 's'}</p>
       <div className="row wrap">
         {(['intensity', 'colour', 'strobe'] as const).some((k) => can.includes(k)) && <button onClick={onRandom}><Icon name="dice" />Random here</button>}
         {(['intensity', 'strobe', 'movements'] as const).filter((k) => can.includes(k)).map((k) => <button key={k} aria-label={`Fill with ${TITLES[k].toLowerCase()}`} onClick={() => onFill(k)}><KindMark kind={k} />{TITLES[k]}</button>)}
@@ -71,8 +71,8 @@ export function Library({ project, items, lit, span, onFind, onAdd, recolour, sw
   }
   const { positions, attributeCues } = project.venue, parts = partsOf(project, project.venue.fixtures), leds = parts.map((x) => LEDS[x.part]), known = new Set([...BASIC, ...leds, ...mine].map((c) => said(c.colour, (c as Swatch).extra)))
   const others = [...new Map(items.flatMap((i): [string, Swatch][] => { if (i.kind !== 'colour') return []; const [a, b] = ends(i.ev) as [string, string]; return [[a, { name: a, colour: String(i.ev.start), extra: i.ev.startExtra }], [b, { name: b, colour: String(i.ev.end), extra: i.ev.endExtra }]] })).entries()].filter(([c]) => !known.has(c)).map(([, x]) => x)
-  const entries: { name: string; ev: Ev; hint?: string }[] = tab === 'positions' ? positions.map((p) => ({ name: p.name, ev: { position: p.id }, ...(project.notes.positions[p.id] ? { hint: project.notes.positions[p.id]! } : {}) }))
-    : tab === 'cues' ? attributeCues.map((c) => ({ name: c.name, ev: { cue: c.id }, hint: project.notes.attributeCues[c.id] ?? [...new Set(c.settings.map((s) => `${s.attribute} ${s.value}`))].join(', ') }))
+  const entries: { name: string; ev: Ev; hint?: string }[] = tab === 'positions' ? positions.map((p) => ({ name: p.name, ev: { position: p.id }, ...(project.context.positions[p.id] ? { hint: project.context.positions[p.id]! } : {}) }))
+    : tab === 'cues' ? attributeCues.map((c) => ({ name: c.name, ev: { cue: c.id }, hint: project.context.attributeCues[c.id] ?? [...new Set(c.settings.map((s) => `${s.attribute} ${s.value}`))].join(', ') }))
       : tab === 'movements' ? SHAPES.map((shape) => ({ name: shapeName(shape), ev: { shape } })) : []
   const grip = (ev: Ev, name: string) => ({
     draggable: true, title: `${name}\nClick to select it in the timeline, drag to add it`, 'aria-pressed': isLit(ev), onClick: () => onFind(isLit(ev) ? undefined : { kind: tab, ev }),

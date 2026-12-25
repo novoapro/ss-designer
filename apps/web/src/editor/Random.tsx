@@ -61,11 +61,11 @@ export function RandomDialog({ project, items, chosen, span, length, bpm, owners
   const rate = bpm / 60 / Math.min(...sizes), jumps = s.kind === 'colour' ? s.blend !== 'joined' : s.kind === 'intensity' && s.curve !== 'ramps' && Math.abs(s.levels[1] - s.levels[0]) >= 20
   let run = 0, longest = 0
   if (s.kind === 'strobe') events.forEach((e, i) => { run = (i && events[i - 1]!.to === e.from ? run : 0) + e.to! - e.from!; longest = Math.max(longest, run) })
-  const spared = s.kind === 'strobe' ? lights.filter((f) => project.notes.fixtures[f.id]?.noStrobe && f.capabilities.strobe).map((f) => fixtureLabel(f, project.notes)) : []
+  const spared = s.kind === 'strobe' ? lights.filter((f) => project.context.fixtures[f.id]?.noStrobe && f.capabilities.strobe).map((f) => fixtureLabel(f, project.context)) : []
   const warnings = [
     jumps && rate > 3 && `At ${bpm} BPM the shortest step changes ${Math.round(rate * 10) / 10} times a second. Above 3, flashing can harm people with photosensitive epilepsy, so keep it to a few beats.`,
     longest > LONG && `This strobes for ${longest} beats without a break. Fewer steps or shorter bursts are easier on the eyes.`,
-    spared.length > 0 && `Your notes say ${spared.join(', ')} should not strobe.${owner === 'main' ? ' On the main track it reaches every light; choose a track to strobe only some.' : ''}`,
+    spared.length > 0 && `You set ${spared.join(', ')} to never strobe.${owner === 'main' ? ' On the main track it reaches every light; choose a track to strobe only some.' : ''}`,
   ].filter((x) => typeof x === 'string')
 
   const at = (beat: number) => `${((beat - from) / (to - from)) * 100}%`, count = to / 4 - from / 4, tick = Math.max(1, Math.ceil(count / 16)), bar1 = Math.ceil(from / 4 - 1e-6)
@@ -78,7 +78,7 @@ export function RandomDialog({ project, items, chosen, span, length, bpm, owners
       <div className="random">
         <div className="segments" role="group" aria-label="What to make">{KINDS.map((k) => <button type="button" key={k} aria-pressed={s.kind === k} disabled={away.has(k)} title={away.has(k) ? 'Hidden by the filter now. Show it to make some' : undefined} onClick={() => set({ kind: k })}><KindMark kind={k} />{TITLES[k]}</button>)}</div>
         <div className="where">
-          <label className="field"><span>Track</span><select aria-label="Track" value={owner} onChange={(e) => setTrack(e.target.value)}><option value="main">Main track, all fixtures</option>{able.map((t) => <option key={t.id} value={t.id}>{t.members ? `${t.name}, group` : fixtureLabel(t as Fixture, project.notes)}</option>)}</select></label>
+          <label className="field"><span>Track</span><select aria-label="Track" value={owner} onChange={(e) => setTrack(e.target.value)}><option value="main">Main track, all fixtures</option>{able.map((t) => <option key={t.id} value={t.id}>{t.members ? `${t.name}, group` : fixtureLabel(t as Fixture, project.context)}</option>)}</select></label>
           <Num label="From bar" value={first} min={1} max={bars} onChange={(v) => { const n = Math.round(v); setFirst(n); setEnd((e) => Math.max(e, n)) }} />
           <Num label="To bar" value={lastBar} min={first} max={bars} onChange={(v) => setEnd(Math.round(v))} />
           <button type="button" disabled={whole} onClick={() => { setFirst(1); setEnd(bars) }}>Whole loop</button>

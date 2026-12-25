@@ -43,7 +43,7 @@ function Cards({ project, loop, playhead, tree }: Omit<Props, 'deep'>) {
 
 /** The same moment of the loop in the room. */
 function Deep({ project, loop, playhead }: Omit<Props, 'tree' | 'deep'>) {
-  const now = useRef({ project, loop }), [view, setView] = useState<ViewName>('front'), [flash, setFlash] = useState(false), room = useMemo(() => roomOf(project.notes, project.venue.id, project.venue.fixtures), [project]), options = useMemo(() => ({ flash }), [flash])
+  const now = useRef({ project, loop }), [view, setView] = useState<ViewName>('front'), [flash, setFlash] = useState(false), room = useMemo(() => roomOf(project.context, project.venue.id, project.venue.fixtures), [project]), options = useMemo(() => ({ flash }), [flash])
   now.current = { project, loop }
   // A changed loop makes a new source, so the picture is drawn again while it stands still.
   const source = useMemo<Source>(() => ({ running: () => playhead.playing, at: () => (playhead.beat * 60) / playhead.bpm, beat: () => playhead.beat, signal: (f) => loopSignal(now.current.project, now.current.loop, f, playhead.beat), subscribe: playhead.subscribe }), [playhead, project, loop])
@@ -69,10 +69,10 @@ interface LightProps { project: Project; loop: Autoloop; playhead: Playhead; fix
 /** Follows the playhead by itself and is drawn again only when it looks different, so a big rig plays as smoothly as a small one. */
 const Light = memo(function Light({ project, loop, playhead, fixture: f }: LightProps) {
   const seen = useSyncExternalStore(playhead.subscribe, () => {
-    const beat = playhead.beat, s = loopSignal(project, loop, f, beat), fx = effectsOf(f, project.notes, s.values), lit = f.capabilities.dimmer
+    const beat = playhead.beat, s = loopSignal(project, loop, f, beat), fx = effectsOf(f, project.context, s.values), lit = f.capabilities.dimmer
     const text = [lit && `${Math.round(s.level)}%`, s.strobe > 0 && 'strobe', ...effectWords(fx).slice(0, 2), s.position && project.venue.positions.find((p) => p.id === s.position)?.name].filter(Boolean).join(' · ') || 'off'
     return JSON.stringify({ text, signal: { ...s, colour: lit ? s.colour : undefined, level: Math.round(s.level), strobe: s.strobe > 0 ? 1 : 0, aim: s.aim && { pan: Math.round(s.aim.pan * 20) / 20, tilt: Math.round(s.aim.tilt * 20) / 20 } }, at: isAlive(fx) ? Math.round(((beat * 60) / playhead.bpm) * 24) / 24 : 0 })
   })
-  const { text, signal, at } = useMemo(() => JSON.parse(seen) as { text: string; signal: Signal; at: number }, [seen]), name = fixtureLabel(f, project.notes)
-  return <Lamp fixture={f} notes={project.notes} text={text} glow={glowOf(project, f, signal, at)} title={`${name}, DMX ${f.dmx.start}: ${text}`} />
+  const { text, signal, at } = useMemo(() => JSON.parse(seen) as { text: string; signal: Signal; at: number }, [seen]), name = fixtureLabel(f, project.context)
+  return <Lamp fixture={f} context={project.context} text={text} glow={glowOf(project, f, signal, at)} title={`${name}, DMX ${f.dmx.start}: ${text}`} />
 }, (a, b) => a.project === b.project && a.loop === b.loop && a.playhead === b.playhead && a.fixture === b.fixture)

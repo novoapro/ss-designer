@@ -168,7 +168,7 @@ export function mergeProjects(base: Project, mine: Project, theirs: Project, cho
     const aim = p.aim.filter((a) => movers.some((f) => f.id === a.fixture))
     return { ...p, aim: [...aim, ...added.map((f) => known?.aim.find((a) => a.fixture === f.id) ?? { fixture: f.id, pan: 50, tilt: 50 })] }
   }
-  const noteOf = { positions: { ...mine.notes.positions }, attributeCues: { ...mine.notes.attributeCues }, ...(mine.notes.eventColours ? { eventColours: { ...mine.notes.eventColours } } : {}) }
+  const contextOf = { positions: { ...mine.context.positions }, attributeCues: { ...mine.context.attributeCues }, ...(mine.context.eventColours ? { eventColours: { ...mine.context.eventColours } } : {}) }
   const shared = <T extends Shared>(type: 'position' | 'attribute cue', key: 'positions' | 'attributeCues', lists: [T[], T[], T[]], body: (x: T) => unknown, parts: Parts<T>, fits: (x: T) => T): T[] => {
     const [b, m, t] = lists.map((l) => by(l, (x) => x.id)) as [Map<string | number, T>, Map<string | number, T>, Map<string | number, T>]
     return [...new Set([...t.keys(), ...m.keys()])].flatMap((id) => {
@@ -177,8 +177,8 @@ export function mergeProjects(base: Project, mine: Project, theirs: Project, cho
       if (r.copy) {
         const next = randomUUID().toUpperCase()
         out.push({ ...fits(r.copy), id: next, name: copyName(r.copy.name) })
-        if (noteOf[key][id]) noteOf[key][next] = noteOf[key][id]
-        if (noteOf.eventColours?.[id]) noteOf.eventColours[next] = noteOf.eventColours[id]
+        if (contextOf[key][id]) contextOf[key][next] = contextOf[key][id]
+        if (contextOf.eventColours?.[id]) contextOf.eventColours[next] = contextOf.eventColours[id]
       }
       return out
     })
@@ -256,7 +256,7 @@ export function mergeProjects(base: Project, mine: Project, theirs: Project, cho
   restore(positions, new Set([...autoloops.flatMap((l) => placesIn(l).map((p) => p.position)), ...staticLooks.flatMap((l) => l.fixtures.flatMap((f) => (f.position ? [f.position] : [])))]), [...theirs.venue.positions, ...mine.venue.positions, ...base.venue.positions], positionFits)
   restore(attributeCues, new Set(autoloops.flatMap((l) => l.main.cues?.map((c) => c.cue) ?? [])), [...theirs.venue.attributeCues, ...mine.venue.attributeCues, ...base.venue.attributeCues], cueFits)
 
-  return { project: { venue: { ...theirs.venue, positions, attributeCues }, banks: mergeBanks(base, mine, theirs, autoloops, ids, was, copies, notes), autoloops, staticLooks, notes: { ...mine.notes, ...noteOf } }, conflicts, notes: [...new Set(notes)] }
+  return { project: { venue: { ...theirs.venue, positions, attributeCues }, banks: mergeBanks(base, mine, theirs, autoloops, ids, was, copies, notes), autoloops, staticLooks, context: { ...mine.context, ...contextOf }, ...(mine.memory ? { memory: Object.fromEntries(Object.entries(mine.memory).map(([id, m]) => [ids.get(id) ?? id, m])) } : {}) }, conflicts, notes: [...new Set(notes)] }
 }
 
 function mergeBanks(base: Project, mine: Project, theirs: Project, loops: Autoloop[], ids: Map<string, string>, was: Map<string, string>, copies: { id: string; after: string }[], notes: string[]): Project['banks'] {

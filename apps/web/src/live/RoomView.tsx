@@ -12,7 +12,7 @@ export const OPTIONS: Options = { flash: false, haze: 0.4, daylight: 0.1, crowd:
 /** Moving something: where it goes on the floor, or with Shift how high. */
 export interface Moved { x?: number; y?: number; z?: number }
 interface Props {
-  project: Pick<Project, 'venue' | 'notes'>; room: Room; source: Source; options?: Partial<Options>; view?: ViewName; label?: string; children?: ReactNode
+  project: Pick<Project, 'venue' | 'context'>; room: Room; source: Source; options?: Partial<Options>; view?: ViewName; label?: string; children?: ReactNode
   /** Given when things can be chosen and moved. */
   edit?: { chosen: Picked | undefined; choose: (p: Picked | undefined) => void; placeOf: (p: Picked) => { x: number; y: number; z: number } | undefined; move: (p: Picked, to: Moved) => void }
 }

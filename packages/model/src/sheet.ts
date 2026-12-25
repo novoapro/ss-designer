@@ -1,3 +1,4 @@
+import { forAgent, memoryOf } from './context.ts'
 import { guessType } from './fixture-type.ts'
 import { lightAt, placesFor, smokeAt, tracksFor } from './playback.ts'
 import { groupsOf, membersOf, venueOf } from './rig.ts'
@@ -7,7 +8,7 @@ const STEPS = 16 // per bar
 
 /** A loop as a score: what every fixture does, bar by bar, so a designer can see whether the parts fit together. */
 export function cueSheet(p: Project, loop: Autoloop): string {
-  const bars = loop.lengthBeats / BEATS_PER_BAR, m = loop.main, out = [`${loop.name}  ${bars} bars (${loop.lengthBeats} beats)`, ...(loop.about?.note ? [`Note: ${loop.about.note.replaceAll('\n', '; ')}`] : [])]
+  const bars = loop.lengthBeats / BEATS_PER_BAR, m = loop.main, said = forAgent(p, loop.id), out = [`${loop.name}  ${bars} bars (${loop.lengthBeats} beats)`, ...(said ? [`AI Context${memoryOf(p, loop.id) ? ' (memory)' : ''}: ${said.replaceAll('\n', '; ')}`] : [])]
   const named = (list: { id: string; name: string }[], id?: string) => list.find((x) => x.id === id)?.name
   const parts = new Map<string, string[]>()
   let shown: string | undefined
@@ -39,13 +40,13 @@ export function cueSheet(p: Project, loop: Autoloop): string {
       rows.push(say.join(', ') || 'nothing')
     }
     parts.set(f.id, rows)
-    out.push('', `${f.id}  ${p.notes.fixtures[f.id]?.label ?? f.name}  (${p.notes.fixtures[f.id]?.type ?? guessType(f)})${groupsOf(p.venue, f.id).map((g) => `, in ${g.id} ${g.name}`).join('')}`)
+    out.push('', `${f.id}  ${p.context.fixtures[f.id]?.label ?? f.name}  (${p.context.fixtures[f.id]?.type ?? guessType(f)})${groupsOf(p.venue, f.id).map((g) => `, in ${g.id} ${g.name}`).join('')}`)
     for (let i = 0; i < bars;) { let j = i; while (rows[j + 1] === rows[i]) j++; out.push(`  ${(i === j ? `bar ${i + 1}` : `bars ${i + 1}-${j + 1}`).padEnd(12)}${rows[i]}`); i = j + 1 }
   }
 
   const programmed = (p.venue.groups ?? []).filter((g) => loop.tracks.some((t) => t.fixture === g.id))
   if (programmed.length) out.push('', `Groups with a track here: ${programmed.map((g) => `${g.id} ${g.name} (${membersOf(p.venue, g).map((f) => f.id).join(', ')})`).join('; ')}`)
-  const look: string[] = [], name = (f: Fixture) => `${f.id} ${p.notes.fixtures[f.id]?.label ?? f.name}`
+  const look: string[] = [], name = (f: Fixture) => `${f.id} ${p.context.fixtures[f.id]?.label ?? f.name}`
   const all = p.venue.fixtures.filter((f) => f.capabilities.dimmer)
   for (const f of all) if (parts.get(f.id)!.every((r) => r.startsWith('dark'))) look.push(`${name(f)} is dark for the whole loop.`)
   for (const [i, f] of all.entries()) for (const o of all.slice(i + 1)) {

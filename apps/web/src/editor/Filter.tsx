@@ -37,7 +37,7 @@ export function Filter({ project, tree, items, chosen, hidden, onChange }: Props
   const flip = (ids: string[]) => { const next = new Set(lights), on = ids.every((id) => !lights.has(id)); for (const id of ids) if (on) next.add(id); else next.delete(id); set({ lights: next }) }
   const onlyLights = (ids: string[]) => set({ lights: new Set(lamps.map((f) => f.id).filter((id) => !ids.includes(id))) })
   const row = (b: Branch, depth: number) => {
-    const t = b.target, ids = (t.members ?? [t]).map((f) => f.id), on = ids.filter((id) => !lights.has(id)).length, name = t.members ? t.name : fixtureLabel(t as Fixture, project.notes), dmx = t.members ? '' : `DMX ${dmxRange(t as Fixture)}`
+    const t = b.target, ids = (t.members ?? [t]).map((f) => f.id), on = ids.filter((id) => !lights.has(id)).length, name = t.members ? t.name : fixtureLabel(t as Fixture, project.context), dmx = t.members ? '' : `DMX ${dmxRange(t as Fixture)}`
     return [
       <div className="filter-row" key={t.id} style={{ paddingLeft: 8 + depth * 18 }}>
         <label className={t.members ? 'whole' : ''}><Tick aria-label={`Show ${name}${dmx && `, ${dmx}`}`} on={on === ids.length} some={on > 0 && on < ids.length} onChange={() => flip(ids)} />{name}<small>{dmx}</small></label>

@@ -24,7 +24,7 @@ const setup = (looks = true) => {
 const loop = (id: string, slot: number, buttonColour?: string) => ({ schema: 'autoloop/v1', id, slot, name: id, lengthBeats: 32, ...(buttonColour ? { about: { buttonColour } } : {}), main: {}, tracks: [] })
 const look = (id: string, slot: number, buttonColour?: string) => ({ schema: 'static-look/v1', id, slot, name: id, ...(buttonColour ? { about: { buttonColour } } : {}), fixtures: [] })
 const project = (banks: string[][], autoloops: unknown[], staticLooks: unknown[] = []) => ({
-  venue: { fixtures: [], positions: [], attributeCues: [], lookSlots: 128 }, notes: { fixtures: {}, models: {}, positions: {}, attributeCues: {} },
+  venue: { fixtures: [], positions: [], attributeCues: [], lookSlots: 128 }, context: { fixtures: {}, models: {}, positions: {}, attributeCues: {} },
   banks: { banks: banks.map((loops, i) => ({ number: i + 1, name: `Bank ${i + 1}`, loops })) }, autoloops, staticLooks,
 }) as unknown as Project
 

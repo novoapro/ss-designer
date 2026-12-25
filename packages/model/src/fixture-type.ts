@@ -16,5 +16,5 @@ export function guessType(f: { name: string; profile: string; capabilities: { po
   return f.capabilities.colour === 'none' && !f.colourExtras?.length ? 'other' : 'wash'
 }
 
-/** The name notes on a brand and model are kept under. SoundSwitch says "Unknown" for many fixtures it has no brand for. */
+/** The name the AI Context of a brand and model is kept under. SoundSwitch says "Unknown" for many fixtures it has no brand for. */
 export const modelKey = (f: { manufacturer: string; profile: string }) => { const maker = f.manufacturer.trim(); return !maker || maker === 'Unknown' || f.profile.startsWith(`${maker} `) ? f.profile : `${maker} ${f.profile}` }

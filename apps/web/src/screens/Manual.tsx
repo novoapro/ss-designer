@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react'
-import { api, type Notes } from '../api'
+import { api, type AiContext } from '../api'
 import { Icon } from '../ui'
 
-type Model = Notes['models'][string]
+type Model = AiContext['models'][string]
 const LIMIT = 30, isLink = (v: string) => /^https?:\/\/\S+$/i.test(v)
 
 /** What the manual of a model says, in whichever form the user has it: a link, the DMX map as text, or pictures of it. */

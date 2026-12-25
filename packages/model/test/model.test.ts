@@ -221,26 +221,26 @@ describe('workspace', () => {
   })
 })
 
-describe('notes on loops, looks, positions and cues', () => {
+describe('AI Context on loops, looks, positions and cues', () => {
   const ws = new Workspace(join(root, 'noted')), id = openFiles(ws, files, 'Show.ssproj'), start = ws.load(id)
   const [loop, look, position, star] = [start.autoloops[0]!, start.staticLooks.find((l) => l.fixtures.length)!, start.venue.positions[0]!, start.venue.attributeCues[0]!]
-  const now = () => { const p = ws.load(id); return [p.autoloops.find((l) => l.id === loop.id)!.about?.note, p.staticLooks.find((l) => l.id === look.id)!.about?.note, p.notes.positions[position.id], p.notes.attributeCues[star.id]] }
+  const now = () => { const p = ws.load(id); return [p.autoloops.find((l) => l.id === loop.id)!.about?.context, p.staticLooks.find((l) => l.id === look.id)!.about?.context, p.context.positions[position.id], p.context.attributeCues[star.id]] }
   it('are set in one way for all four, and never reach SoundSwitch', () => {
     const before = ws.export(id).files
-    ws.begin(id, 'notes')
-    ws.apply(id, { notesOn: { [loop.id]: ' For dinner ', [look.id]: 'For speeches', [position.id]: 'Over the bar', [star.id]: 'Stars' } })
+    ws.begin(id, 'context')
+    ws.apply(id, { contextOn: { [loop.id]: ' For dinner ', [look.id]: 'For speeches', [position.id]: 'Over the bar', [star.id]: 'Stars' } })
     expect(now()).toEqual(['For dinner', 'For speeches', 'Over the bar', 'Stars'])
-    expect(ws.diff(id).map((d) => `${d.type}: ${d.details.join()}`)).toEqual(expect.arrayContaining(['autoloop: note added', 'static look: note added']))
+    expect(ws.diff(id).map((d) => `${d.type}: ${d.details.join()}`)).toEqual(expect.arrayContaining(['autoloop: AI Context added', 'static look: AI Context added']))
     const after = ws.export(id).files
     expect([...after.keys()]).toEqual([...before.keys()])
     for (const [n, b] of before) expect(Buffer.from(after.get(n)!).equals(Buffer.from(b)), n).toBe(true)
-    expect(() => ws.apply(id, { notesOn: { 'fx-31': 'x' } })).toThrow(InvalidError)
+    expect(() => ws.apply(id, { contextOn: { 'fx-31': 'x' } })).toThrow(InvalidError)
   })
   it('stay when a loop or look is sent back without them, and go with an empty text', () => {
     const p = ws.load(id), l = p.autoloops.find((x) => x.id === loop.id)!, k = p.staticLooks.find((x) => x.id === look.id)!
     ws.apply(id, { autoloops: [{ ...l, about: { energy: 'low' } }], staticLooks: [{ ...k, about: undefined }] })
-    expect([now().slice(0, 2), ws.load(id).autoloops.find((x) => x.id === loop.id)!.about]).toEqual([['For dinner', 'For speeches'], { energy: 'low', note: 'For dinner' }])
-    ws.apply(id, { autoloops: [{ ...l, about: { note: '' } }], notesOn: { [look.id]: '', [position.id]: '', [star.id]: '' } })
+    expect([now().slice(0, 2), ws.load(id).autoloops.find((x) => x.id === loop.id)!.about]).toEqual([['For dinner', 'For speeches'], { energy: 'low', context: 'For dinner' }])
+    ws.apply(id, { autoloops: [{ ...l, about: { context: '' } }], contextOn: { [look.id]: '', [position.id]: '', [star.id]: '' } })
     expect(now()).toEqual([undefined, undefined, undefined, undefined])
     expect(ws.load(id).autoloops.find((x) => x.id === loop.id)).not.toHaveProperty('about')
   })
@@ -260,16 +260,16 @@ describe('positions, attribute cues and loop length', () => {
     expect(new Set(eventCodes({ positions: many, attributeCues: [] }).values()).size).toBe(1500)
   })
 
-  it('keeps the timeline colour of positions, cues and movements in the notes, and forgets it with them', () => {
-    const ws = new Workspace(join(root, 'tones')), id = openFiles(ws, files, 'Show.ssproj'), { positions: [p], attributeCues } = ws.load(id).venue, colours = () => ws.load(id).notes.eventColours, before = ws.export(id).files
+  it('keeps the timeline colour of positions, cues and movements in the context, and forgets it with them', () => {
+    const ws = new Workspace(join(root, 'tones')), id = openFiles(ws, files, 'Show.ssproj'), { positions: [p], attributeCues } = ws.load(id).venue, colours = () => ws.load(id).context.eventColours, before = ws.export(id).files
     ws.begin(id, 'colours')
     const c = attributeCues.find((x) => !ws.load(id).autoloops.some((l) => l.main.cues?.some((q) => q.cue === x.id)))!
     ws.apply(id, { positions: [{ id: p!.id, colour: '#ff7ac6' }], attributeCues: [{ id: c.id, colour: '#FF4D4D' }, { name: 'New one', settings: c.settings, colour: '#9AA3AD' }], movementColours: { circle: '#4CD97B' } })
     const made = ws.load(id).venue.attributeCues.find((x) => x.name === 'New one')!
     expect(colours()).toEqual({ [p!.id]: '#FF7AC6', [c.id]: '#FF4D4D', [made.id]: '#9AA3AD', circle: '#4CD97B' })
-    expect(ws.diff(id).find((d) => d.type === 'notes')!.details).toContain(`timeline colour of ${p!.name}`)
+    expect(ws.diff(id).find((d) => d.type === 'context')!.details).toContain(`timeline colour of ${p!.name}`)
     expect(() => ws.apply(id, { movementColours: { wiggle: '#4CD97B' } } as never)).toThrow()
-    ws.apply(id, { positions: [{ id: p!.id, note: 'Kept' }], delete: [c.id, made.id], movementColours: { circle: null } })
+    ws.apply(id, { positions: [{ id: p!.id, context: 'Kept' }], delete: [c.id, made.id], movementColours: { circle: null } })
     expect(colours()).toEqual({ [p!.id]: '#FF7AC6' })
     ws.apply(id, { positions: [{ id: p!.id, colour: null }] })
     expect(colours()).toBeUndefined()
@@ -280,17 +280,17 @@ describe('positions, attribute cues and loop length', () => {
   it('creates a position and a cue and uses them by name in the same step', () => {
     ws.begin(id, 'new cue')
     ws.apply(id, {
-      positions: [{ name: 'Balcony', aim: [{ fixture: 'fx-31', pan: 30, tilt: 70.123 }, { fixture: 'fx-34', pan: 40, tilt: 71 }], note: 'Over the crowd' }],
-      attributeCues: [{ name: 'Star and prism', settings: [{ fixture: 'fx-34', attribute: 'Gobo', value: 86 }, { fixture: 'fx-31', attribute: 'Gobo', value: 86 }], note: 'For big moments' }],
+      positions: [{ name: 'Balcony', aim: [{ fixture: 'fx-31', pan: 30, tilt: 70.123 }, { fixture: 'fx-34', pan: 40, tilt: 71 }], context: 'Over the crowd' }],
+      attributeCues: [{ name: 'Star and prism', settings: [{ fixture: 'fx-34', attribute: 'Gobo', value: 86 }, { fixture: 'fx-31', attribute: 'Gobo', value: 86 }], context: 'For big moments' }],
       autoloops: [{ ...newLoop, main: { positions: [{ beat: 0, position: 'Balcony' }], cues: [{ beat: 0, cue: 'star and prism' }] } }],
     })
     const now = ws.load(id), p = now.venue.positions.at(-1)!, c = now.venue.attributeCues.at(-1)!
-    expect([now.notes.positions[p.id], now.notes.attributeCues[c.id]]).toEqual(['Over the crowd', 'For big moments'])
+    expect([now.context.positions[p.id], now.context.attributeCues[c.id]]).toEqual(['Over the crowd', 'For big moments'])
     const out = back(), loop = out.autoloops.find((l) => l.name === 'Gold Pulse')!
     expect(out.venue.positions.at(-1)).toEqual({ id: p.id, name: 'Balcony', aim: [{ fixture: 'fx-31', pan: 30, tilt: 70.12 }, { fixture: 'fx-34', pan: 40, tilt: 71 }] })
     expect(out.venue.attributeCues.at(-1)!.settings.map((s) => s.fixture)).toEqual(['fx-31', 'fx-34'])
     expect(loop.main).toEqual({ positions: [{ beat: 0, position: p.id }], cues: [{ beat: 0, cue: c.id }] })
-    expect(ws.diff(id).map((d) => `${d.kind} ${d.type}`)).toEqual(expect.arrayContaining(['created position', 'created attribute cue', 'created autoloop', 'changed notes']))
+    expect(ws.diff(id).map((d) => `${d.kind} ${d.type}`)).toEqual(expect.arrayContaining(['created position', 'created attribute cue', 'created autoloop', 'changed context']))
   })
   it('edits one head and leaves the other exactly as stored', () => {
     ws.apply(id, { positions: [{ id: position, name: 'Middle', aim: [{ fixture: 'fx-31', pan: 10, tilt: 20 }] }] })
@@ -344,7 +344,7 @@ describe('positions, attribute cues and loop length', () => {
     expect([out.problems, out.cueList!.folders!.map((f) => [f.name, f.items.length])]).toEqual([[], [['RGB', 0], ['Strobes', 0], ['Moving Head', 0], ['Smoke', 0], ['Derby', 0]]])
   })
   it('aims at a direction, and remembers where the front is after every position is deleted', () => {
-    const w = new Workspace(join(root, 'aim')), e = openFiles(w, files, 'Show.ssproj'), p = w.load(e), head = 'fx-31', before = headSetup(p.venue, p.notes, head)
+    const w = new Workspace(join(root, 'aim')), e = openFiles(w, files, 'Show.ssproj'), p = w.load(e), head = 'fx-31', before = headSetup(p.venue, p.context, head)
     for (const mount of ['hanging', 'standing'] as const) for (const panReversed of [false, true]) for (const [turn, height] of [[0, 0], [-40, 20], [60, -30], [0, -90], [150, 10]] as const) {
       const setup = { ...before, mount, panReversed }, aim = aimAt(setup, turn, height)
       if (mount === 'standing' && height === -90) { expect(aim).toBeUndefined(); continue }
@@ -355,24 +355,24 @@ describe('positions, attribute cues and loop length', () => {
     w.begin(e, 'clear')
     w.apply(e, { replace: Object.fromEntries(ids.map((x) => [x, null])), delete: ids })
     const now = w.load(e)
-    expect(headSetup(now.venue, now.notes, head).frontPan).toBe(before.frontPan)
+    expect(headSetup(now.venue, now.context, head).frontPan).toBe(before.frontPan)
     w.begin(e, 'new position')
     w.apply(e, { positions: [{ name: 'Wide', aim: [head, 'fx-34'].map((fixture) => ({ fixture, pan: 30, tilt: 80 })) }] })
     expect(w.diff(e).map((d) => d.type)).toEqual(['position'])
   })
-  it('adds learned facts to the notes on a fixture without replacing any', () => {
+  it('adds learned facts to the AI Context of a fixture without replacing any', () => {
     const w = new Workspace(join(root, 'learned')), e = openFiles(w, files, 'Show.ssproj'), p = w.load(e)
     w.begin(e, 'learn')
-    w.apply(e, { notes: { ...p.notes, fixtures: { 'fx-31': { notes: 'Mine', location: 'Left' } } } })
-    for (let i = 0; i < 2; i++) w.apply(e, { learned: { 'fx-31': { note: 'Gobo: 86 star', mount: 'hanging' } } })
-    expect(w.load(e).notes.fixtures['fx-31']).toEqual({ notes: 'Mine\nGobo: 86 star', location: 'Left', mount: 'hanging' })
-    expect(() => w.apply(e, { learned: { 'fx-999': { note: 'x' } } })).toThrow(InvalidError)
+    w.apply(e, { context: { ...p.context, fixtures: { 'fx-31': { context: 'Mine', location: 'Left' } } } })
+    for (let i = 0; i < 2; i++) w.apply(e, { learned: { 'fx-31': { context: 'Gobo: 86 star', mount: 'hanging' } } })
+    expect(w.load(e).context.fixtures['fx-31']).toEqual({ context: 'Mine\nGobo: 86 star', location: 'Left', mount: 'hanging' })
+    expect(() => w.apply(e, { learned: { 'fx-999': { context: 'x' } } })).toThrow(InvalidError)
     const heads = 'MNP 120W MJ-OS-016 Moving Head Light'
     for (const f of ['fx-31', 'fx-34']) w.apply(e, { learned: { [f]: { model: 'Prism: 128 on' } } })
-    expect([w.load(e).notes.models, w.load(e).notes.fixtures['fx-34']]).toEqual([{ [heads]: { notes: 'Prism: 128 on' } }, undefined])
-    expect(w.diff(e)[0]!.details).toContain(`notes on every ${heads}`)
+    expect([w.load(e).context.models, w.load(e).context.fixtures['fx-34']]).toEqual([{ [heads]: { context: 'Prism: 128 on' } }, undefined])
+    expect(w.diff(e)[0]!.details).toContain(`AI Context of every ${heads}`)
     expect(() => w.apply(e, { learned: { 'fx-999': { model: 'x' } } })).toThrow(InvalidError)
-    expect(() => w.apply(e, { notes: { ...w.load(e).notes, models: { Nothing: { notes: 'x' } } } })).toThrow(InvalidError)
+    expect(() => w.apply(e, { context: { ...w.load(e).context, models: { Nothing: { context: 'x' } } } })).toThrow(InvalidError)
   })
   it('keeps a manual link, DMX text and pictures for a model', () => {
     const w = new Workspace(join(root, 'manuals')), e = openFiles(w, files, 'Show.ssproj'), key = 'MNP 120W MJ-OS-016 Moving Head Light'
@@ -381,16 +381,16 @@ describe('positions, attribute cues and loop length', () => {
     expect([w.addManual(e, 'My Map (1).png', png), readFileSync(w.manual(e, file)).equals(png)]).toEqual([file, true])
     expect(() => w.addManual(e, 'page.png', Buffer.from('<svg/>'))).toThrow(/not a PNG/)
     expect(() => w.manual(e, '../info.json')).toThrow(/no file/)
-    const set = (m: object) => w.apply(e, { notes: { ...w.load(e).notes, models: { [key]: m } } })
+    const set = (m: object) => w.apply(e, { context: { ...w.load(e).context, models: { [key]: m } } })
     w.begin(e, 'manual')
     set({ manual: 'https://example.com/a.pdf', dmxMap: 'CH1 Pan', dmxMapFiles: [file] })
-    expect(w.validate(e).filter((i) => i.file === 'notes.json')).toEqual([])
+    expect(w.validate(e).filter((i) => i.file === 'context.json')).toEqual([])
     for (const bad of [{ manual: 'javascript:alert(1)' }, { dmxMapFiles: ['../info.json'] }]) expect(() => set(bad)).toThrow(InvalidError)
     expect(() => w.apply(e, { learned: { 'fx-31': { manual: 'https://example.com/b.pdf' } } })).toThrow(InvalidError)
     set({ dmxMapFiles: ['gone-00000000.png'] })
-    expect(w.validate(e).filter((i) => i.file === 'notes.json')).toMatchObject([{ level: 'warning' }])
+    expect(w.validate(e).filter((i) => i.file === 'context.json')).toMatchObject([{ level: 'warning' }])
     w.apply(e, { learned: { 'fx-31': { manual: 'https://example.com/b.pdf' } } })
-    expect(w.load(e).notes.models[key]!.manual).toBe('https://example.com/b.pdf')
+    expect(w.load(e).context.models[key]!.manual).toBe('https://example.com/b.pdf')
     expect(w.export(e).files.has(file)).toBe(false)
   })
   it('the sheet shows each part and points out what does not fit', () => {

@@ -34,38 +34,38 @@ You may create whatever the design needs: attribute cues, positions, loops, look
 
 ## Steps
 
-1. **See what there is.** `./ssd describe`. The fixtures it lists are the whole rig; if it lists several venues, each venue is a rig of its own, and you design for the one the user means. Groups it lists were made by the user: they often are the casting already. The user's notes on them, and the project's `CLAUDE.md`, outrank this guide. **Turn every note into a design decision** (below).
-2. **Read the brief**, and when it is about something that exists, its note: that is the goal so far, and what the user says now corrects it. Occasion, mood, colours, music, how many loops and looks. Creative choices are yours: make them and say what you chose. Ask only when the answer is the user's to give, such as a couple's colours.
+1. **See what there is.** `./ssd describe`. The fixtures it lists are the whole rig; if it lists several venues, each venue is a rig of its own, and you design for the one the user means. Groups it lists were made by the user: they often are the casting already. Their AI Context, and the project's `CLAUDE.md`, outrank this guide. **Turn all of it into design decisions** (below). If it shows THE ROOM, draw it for yourself: who is where, what surfaces there are, and which light reaches what.
+2. **Read the brief**, and when it is about something that exists, its AI Context: that is the goal so far, and what the user says now corrects it. Occasion, mood, colours, music, how many loops and looks. Creative choices are yours: make them and say what you chose. Ask only when the answer is the user's to give, such as a couple's colours.
 3. **Cast the rig**: sort the fixtures into groups by ability and place, and give each group its job (below).
 4. **Find the idea** for each loop in one sentence, its visual rule and its form (artistry.md), then write its score: who leads, supports and rests in each phrase, how the groups relate, and what is held back (below).
-5. **Get the facts it needs** about the fixtures: notes, then the manual the user gave, then the web, then ask the user and wait (below).
+5. **Get the facts it needs** about the fixtures: AI Context, then the manual the user gave, then the web, then ask the user and wait (below).
 6. **Build the palette**: the positions and attribute cues the scores call for.
-7. **Write the loops**, and apply everything as one change set. Fill in `about` for each loop and look, with a `note` that says what it is meant to achieve: the sentence from step 4, the moment it is for and what must stay. Give every new position and cue a note as well, and a timeline `colour` that says its role (peak, build, accent, groove, calm, base, texture, people or off; the table is in the `soundswitch-project` skill). Then look at the loop as the user will see it: the colours should tell its story, calm to peak, before anything is played. Give every loop and look a button colour, and every look a button mode (both below).
+7. **Write the loops**, and apply everything as one change set. Fill in `about` for each loop and look, with a `context` that says what it is meant to achieve: the sentence from step 4, the moment it is for and what must stay. Give every new position and cue its AI Context as well, and a timeline `colour` that says its role (peak, build, accent, groove, calm, base, texture, people or off; the table is in the `soundswitch-project` skill). Then look at the loop as the user will see it: the colours should tell its story, calm to peak, before anything is played. Give every loop and look a button colour, and every look a button mode (both below).
 8. **Check each loop** with `./ssd sheet <loop id>` and `scripts/tally.mjs`, score it and improve it (below). Do not skip this: it is how you see the loop.
-9. **Tell the user** in plain words: what each loop looks like and when to use it, what you created, how their notes shaped it, which fixture facts came from where and that you saved them, and what to check on the real lights.
+9. **Tell the user** in plain words: what each loop looks like and when to use it, what you created, how their AI Context shaped it, which fixture facts came from where and that you saved them, and what to check on the real lights.
 
-## Use the notes to the full
+## Use the AI Context to the full
 
-The user writes notes in the app about models, single lights, positions and cues. They know the room and have seen the lights; you have not. Notes are the best design material there is, not only a list of limits. Before the first idea, read **all** of them and write this table for yourself, one row per light or model, position family and cue family:
+The user writes AI Context in the app about the venue, the room and things in it, models, single lights, positions and cues. They know the room and have seen the lights; you have not. It is the best design material there is, not only a list of limits. Before the first idea, read **all** of them and write this table for yourself, one row per light or model, position family and cue family:
 
-| Note says | So it is best at | So I will | Never |
+| AI Context says | So it is best at | So I will | Never |
 |---|---|---|---|
 | "Beautiful when the RGB modes are used tastefully" | Texture on the washes | Give the pattern its own phrase, alone, at a slow speed | Leave the washes on plain colour throughout, or run patterns throughout |
 | "Its output is a lot for my parties" | One short puff before beams | Use the low cue, once, off after 2 beats | Repeat it, or raise it |
 | "Over the bar, people stand there" | Slow and dim | Keep it for calm loops | Strobe or fast movement there |
 
 - **Praise is a brief.** What the user calls beautiful, special or "the main one" should be the star of at least one loop or phrase in a set.
-- **Every ability a note describes is used somewhere in the set, or left out for a reason you can give.** Not all in one loop: spread them, so each loop shows off something different.
-- **"Use when" and "save for" are instructions.** Follow them for positions and cues. A cue whose note names its partner is ended with that partner.
-- **A note beats a label, a name and an "assumed"** in `describe`. If two notes contradict each other, ask.
+- **Every ability it describes is used somewhere in the set, or left out for a reason you can give.** Not all in one loop: spread them, so each loop shows off something different.
+- **"Use when" and "save for" are instructions.** Follow them for positions and cues. A cue whose context names its partner is ended with that partner.
+- **It beats a label, a name and an "assumed"** in `describe`. If two contradict each other, ask.
 - **Look for lights that were forgotten.** For every light, check that the starting cue and the positions you use reach it. A light added later is often missing from all of them: it keeps old gobos or points straight down. Make a new cue or position that includes it, or keep it dark, and tell the user.
-- **Gaps are worth a question.** If a light has no note and the design leans on it, ask what it looks like and what the user likes about it. Save the answer with `learned`.
+- **Gaps are worth a question.** If a light has none and the design leans on it, ask what it looks like and what the user likes about it. Save the answer with `learned`.
 
-## Know the fixtures: notes, then the manual, then the web, then ask
+## Know the fixtures: AI Context, then the manual, then the web, then ask
 
 `describe` gives each fixture's make, name and channel order, but not what a value does: it says "Gobo", not which number is the star. List what the design needs to know (which gobos, what turns the prism, what a pattern looks like, what switches it off), then find each answer in this order:
 
-1. **The notes** on its brand and model (true for every light of that model) and on the fixture itself (only that one; it wins where they differ), and the existing cues with their notes. What the user wrote beats any chart. If the answer is there, use it and stop looking.
+1. **The AI Context** of its brand and model (true for every light of that model) and of the fixture itself (only that one; it wins where they differ), and the existing cues with theirs. What the user wrote beats any chart. If the answer is there, use it and stop looking.
 2. **The manual the user gave** for that model, shown in `describe`. Use the first of these that has the answer:
    - *DMX map from the user*: text, ready to use.
    - *Pictures of the DMX map*: open each file with your file reader. Read the table row by row; if a number is not legible, ask instead of guessing it.
@@ -86,11 +86,11 @@ How to ask:
 - Ask everything in one go, after the research and before writing any cue, position or loop. Use the question tool if you have one; otherwise end your turn with the questions.
 - Name the fixture by its label or type and DMX address, say what you looked for and why the design needs it, and ask in terms of what they can see: "Which Gobo values do you know, and what does each look like?"
 - Offer ways to answer: type the values, add the manual's link, DMX text or a photo of the page under Brand and model on the app's Venue page, make a few test cues so they can watch the light and say what each does, or leave that feature out this time. Make test cues only if they choose that.
-- Ask only about what this design needs. Do not ask about anything the notes, the manual, the web or `describe` already answers, and do not ask permission to be creative.
+- Ask only about what this design needs. Do not ask about anything the AI Context, the manual, the web or `describe` already answers, and do not ask permission to be creative.
 - If a head's mounting is "assumed" and the design uses positions, ask in the same go whether it hangs or stands.
-- **Where fixtures stand is a fact too.** If the design mirrors, crosses or alternates left and right, and no label, location or note says which fixture is on which side as seen from the room, ask. Do not assume it from the DMX address or the order of the list.
+- **Where fixtures stand is a fact too.** If the design mirrors, crosses or alternates left and right, and neither the room in `describe` nor a label, location or AI Context says which fixture is on which side as seen from the room, ask. Do not assume it from the DMX address or the order of the list.
 
-**Save what you learn** in the same change set, with `learned` in the changes file: under `model` once if it holds for every light of that model, under `note` if it is about one light. Save the user's answers, and facts from a chart that matched, with where they came from: "Gobo: 0 open, 86 star, 50 cross (told by the user)". Next time step 1 answers it.
+**Save what you learn** in the same change set, with `learned` in the changes file: under `model` once if it holds for every light of that model, under `context` if it is about one light. Save the user's answers, and facts from a chart that matched, with where they came from: "Gobo: 0 open, 86 star, 50 cross (told by the user)". Next time step 1 answers it.
 
 In a cue, use the middle of a value range, never its edge.
 
@@ -160,7 +160,7 @@ If two rows could swap places without anyone noticing, the loop has no direction
 
 ## Positions
 
-A position says where **each** head points, so it is a composition, not a coordinate. Decide the picture, then get the numbers with `./ssd aim`: `./ssd aim fx-1=-25/15 fx-2=25/15` (turn, then height, in degrees as seen from the room). Never invent pan and tilt values.
+A position says where **each** head points, so it is a composition, not a coordinate. Decide the picture, then get the numbers with `./ssd aim`: `./ssd aim fx-1=-25/15 fx-2=25/15` (turn, then height, in degrees as seen from the room). When the user has modelled the room, aim at what is in it instead, so each head gets the angle that is right from where it stands: `./ssd aim all=@crowd`, `fx-1=@booth:left`, `fx-2=@1.5,4,0`. Design a family of positions around the real things there (the people, the booth, a white wall, the bar), check with `describe` what each beam lands on, and heed "BLOCKED". Never invent pan and tilt values.
 
 Build a small family that loops can travel between:
 
@@ -182,7 +182,7 @@ Build a small family that loops can travel between:
 
 ## Attribute cues
 
-A cue is a named state of a fixture's special channels. Name it by what is seen ("Heads - Star, prism turning"), and put in its note what it looks like, when to use it, and where the values came from (a manual or the user).
+A cue is a named state of a fixture's special channels. Name it by what is seen ("Heads - Star, prism turning"), and put in its AI Context what it looks like, when to use it, and where the values came from (a manual or the user).
 
 - Create cues in pairs: each effect and the state that ends it. A single "Clean" cue that puts every attribute you use to neutral makes a good beat 0.
 - Set things that belong together in one cue, such as gobo and prism, or a pattern and its speed. Give matching fixtures the same values, or different ones when they should answer each other.
@@ -265,10 +265,10 @@ Ask: **would the user want to let go of the button?**
 6. **Held back**: does each saved thing appear first at the peak?
 7. **Rest**: does every group go dark for a phrase somewhere? Read it from the tally, not from memory. Is one dark or identical to its twin throughout without a reason?
 8. **Seam**: does the last bar lead into the first? Is any effect left on?
-9. **Safety**: flashes per second in the room, smoke off, beams out of eyes, the user's notes followed.
+9. **Safety**: flashes per second in the room, smoke off, beams out of eyes, the user's AI Context followed.
 
 10. **Heads**: does every movement end before a new position, and start only after the heads arrive? `MUST FIX` in the tally names each one that does not.
-11. **Notes**: does each light do what its notes say it is best at, and does every cue and position reach every light that is lit?
+11. **AI Context**: does each light do what it says the light is best at, and does every cue and position reach every light that is lit?
 12. **No duplicates**: in `./ssd show <loop id>`, does any track repeat what `main` already does in the same beats? Take that layer or stretch out; the light looks the same without it.
 
 **Count it.** The eye forgives too much in a table, so measure. The script is in this skill's folder, and takes the groups you cast:
@@ -282,7 +282,7 @@ In PowerShell, write `$env:TEMP` instead of `$TMPDIR`.
 
 It shows the level of each group per bar, how many groups are lit, how long each rests, how long the room is dark, and `LOOK:` where a loop leaves the budget in artistry.md. Fix each one, or name the visual rule that asks for it. For several loops, give all the files at once: it also lists loops with the **same form**. Redo those until the set has different skeletons, not only different colours.
 
-Apart from that heads check, the tally reads intensity only. **White hits, strobes and patterns started by cues are not in its flash count: add them yourself.** A light whose notes say it has no dimmer may stay lit where the tally shows dark: check how its cues or colour switch it off.
+Apart from that heads check, the tally reads intensity only. **White hits, strobes and patterns started by cues are not in its flash count: add them yourself.** A light whose AI Context says it has no dimmer may stay lit where the tally shows dark: check how its cues or colour switch it off.
 
 **What the sheet cannot show:** it counts pulses per bar but not on which beats they fall, and it leaves out `reverse` and the speed of a strobe. Twins that alternate on different beats, or mirror each other, can therefore be listed as doing "exactly the same". Do not undo good work because of that line: confirm the beats and `reverse` with `./ssd show <loop id>`. The same goes for questions 3 and 9: groups that hit on different half beats add up.
 

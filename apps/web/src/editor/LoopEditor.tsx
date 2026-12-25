@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Autoloop, Issue } from '../api'
 import { shownIn, targetsOf, treeOf } from '../../../../packages/model/src/rig.ts'
 import { create, Details } from '../screens/Cues'
-import { EditableText, Icon, Issues, NoteField, useUnsaved, withNote, type Save, type ScreenProps } from '../ui'
+import { EditableText, Icon, Issues, useUnsaved, type Save, type ScreenProps } from '../ui'
+import { withContext } from '../../../../packages/model/src/context.ts'
+import { AiContextField } from '../ai-context'
 import { AboutDialog } from '../about'
 import { ask, Dialog } from '../dialog'
 import { addItem, changed, changeLength, fillSpan, isMark, kindsOf, itemKey, laneItems, LENGTHS, moveItems, newItem, onlyFor, replaceIn, startOf, swapped, TITLES, toItems, toLoop, usedBy, type Ev, type Item, type Kind, type Mark, type Span } from './model'
@@ -135,7 +137,7 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
     commit({ base: { ...base, lengthBeats: beats }, items: changeLength(items, length, beats, repeat) })
     if (beats < length) setNote(`Cut to ${beats / 4} bars. Undo brings the rest back.`)
   }
-  const submit = async () => { if (await mayDrop()) { setIssues([]); void save({ autoloops: [{ ...current, ...withNote(current.about, current.about?.note ?? '') }] }) } }
+  const submit = async () => { if (await mayDrop()) { setIssues([]); void save({ autoloops: [{ ...current, ...withContext(current.about, current.about?.context ?? '') }] }) } }
 
   // The position or cue of the chosen event opens in the panel of its own screen. With unsaved edits it stays there, whatever is chosen next, until they are saved or given up.
   const [held, setHeld] = useState<string>(), holds = useRef<string>(undefined), [saving, setSaving] = useState(false)
@@ -208,8 +210,8 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
       <header className="toolbar">
         <button className="icon-button" aria-label="Back to autoloops" onClick={onBack}><Icon name="back" /></button>
         <div className="title"><h1 data-morph={loop.id}><EditableText label="loop" value={base.name} onSave={(name) => commit({ base: { ...base, name } })} /></h1>{base.about?.request && <p className="brief" title={base.about.request}>Made for: {base.about.request}</p>}</div>
-        <button className="icon-button" aria-label="Edit name and notes" title={base.about?.note ? `Name and notes\n${base.about.note}` : 'Name and notes'} disabled={json !== undefined} onClick={() => setAbout(true)}><Icon name="edit" /></button>
-        {about && <AboutDialog what="loop" ok="Use it" name={base.name} note={base.about?.note ?? ''} close={() => setAbout(false)} onSave={(name, note) => commit((now) => ({ base: { ...now.base, name, ...withNote(now.base.about, note) } }))} />}
+        <button className="icon-button" aria-label="Edit name and AI Context" title={base.about?.context ? `Name and AI Context\n${base.about.context}` : 'Name and AI Context'} disabled={json !== undefined} onClick={() => setAbout(true)}><Icon name="edit" /></button>
+        {about && <AboutDialog what="loop" id={base.id} ok="Use it" name={base.name} context={base.about?.context ?? ''} close={() => setAbout(false)} onSave={(name, context) => commit((now) => ({ base: { ...now.base, name, ...withContext(now.base.about, context) } }))} />}
         {dirty && <span className="tag">Not saved</span>}
         <span className="grow" />
         <span className="cluster"><button className={`icon-button play ${playing ? 'on' : ''}`} aria-label={playing ? 'Stop' : 'Play'} title="Play or stop (Space)" onClick={() => playhead.toggle()}><Icon name={playing ? 'stop' : 'play'} /></button>
@@ -244,7 +246,7 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
           <aside>
             {chosen.length > 0 && <Inspector project={project} onTone={(shape, c) => void save({ movementColours: { [shape]: c ?? null } }, { keep: true })} chosen={chosen} length={length} onDelete={remove} onDuplicate={duplicate} onChange={(id, ev) => commit({ items: items.map((i) => (i.id === id ? { ...i, ev } : i)) }, `edit-${id}`)} />}
             {span && <SpanPanel project={project} span={span} target={spanTarget} onFill={fill} onRandom={() => { playhead.stop(); setRandom(true) }} onClear={() => setSpan(undefined)} />}
-            {!chosen.length && !span && !details && <section aria-label="About this loop"><header><h2>About this loop</h2></header><NoteField value={base.about?.note ?? ''} placeholder="Slow and warm for the first dance. The heads lead, the washes only breathe." onChange={(note) => commit((now) => ({ base: { ...now.base, ...withNote(now.base.about, note) } }), 'note')} /></section>}
+            {!chosen.length && !span && !details && <section aria-label="About this loop"><header><h2>About this loop</h2></header><AiContextField about={base.id} value={base.about?.context ?? ''} placeholder="Slow and warm for the first dance. The heads lead, the washes only breathe." onChange={(context) => commit((now) => ({ base: { ...now.base, ...withContext(now.base.about, context) } }), 'context')} /></section>}
             {details && <div className="details" data-tab={project.venue.positions.some((p) => p.id === details) ? 'positions' : 'cues'} inert={saving}><Details id={details} project={project} whole={wholeNow} save={saveDetails} close={() => void closeDetails()} copy={() => void copyDetails()} onDirty={hold} /></div>}
             <Library project={project} items={items} lit={lit} span={span} onFind={find} swap={oneColour} recolour={chosen.length && chosen.every((i) => i.kind === 'colour') ? (ev, from) => {
               commit({ items: items.map((i) => (selected.has(i.id) ? { ...i, ev: from ? swapped(i.ev, from, ev) : changed(i.ev, ev) } : i)) }, 'recolour')

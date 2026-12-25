@@ -20,7 +20,7 @@ function Card({ p, open, removed }: { p: ProjectSummary; open: () => void; remov
         <p className="muted">{p.changeSets ? `${changes}, last ${ago(p.changedAt)}` : `Opened ${ago(p.importedAt)}, no changes yet`}</p></>}<small title={p.soundSwitch ?? p.path}><bdi>{p.soundSwitch ?? p.path}</bdi></small><Icon name="chevron" /></button>
       <button className="plain remove" aria-label={`Remove ${p.name}`} onClick={ask}>Remove</button>
       {asking && <Dialog title={`Remove ${p.name}?`} danger busy={busy} onCancel={() => setAsking(false)} actions={<><button disabled={busy} onClick={() => void remove(true)}>Only take off this list</button><button className="danger" disabled={busy || live === undefined} onClick={() => void remove(false)}>Move to {TRASH}</button></>}>
-        <p>The readable version, its notes, history and backups go to the {TRASH}. Your SoundSwitch project stays as it is.</p>
+        <p>The readable version, its AI Context, history and backups go to the {TRASH}. Your SoundSwitch project stays as it is.</p>
         {live?.unsaved && <p className="warn">It has changes you have not exported to SoundSwitch.</p>}
         <small>{p.path}</small>{error && <p className="banner error" role="alert">{error}</p>}
       </Dialog>}
@@ -37,9 +37,9 @@ function HowToOpen({ g, cancel, original, copy, choose, status, error }: { g: Gl
     <Dialog title={`How do you want to work on ${g.name}?`} wide busy={busy} onCancel={cancel}>
       <p>{contents(g)}</p>{!!g.fixtures?.length && <p className="muted">{g.fixtures.map((f) => (f.count > 1 ? `${f.count} x ${f.name}` : f.name)).join(', ')}</p>}<small>{g.path}</small>
       {!g.problem && <div className="choices">
-        <section><h3>This project</h3><p>{g.openAs || g.hasWork ? 'Continue where you left off, with your notes and history.' : 'Exporting writes straight into it, after making a backup. Until then your SoundSwitch files stay as they are.'}</p>{!g.openAs && !g.hasWork && <p className="muted">Adds a folder called ss-designer inside the project for this app's own files.</p>}
+        <section><h3>This project</h3><p>{g.openAs || g.hasWork ? 'Continue where you left off, with your AI Context and history.' : 'Exporting writes straight into it, after making a backup. Until then your SoundSwitch files stay as they are.'}</p>{!g.openAs && !g.hasWork && <p className="muted">Adds a folder called ss-designer inside the project for this app's own files.</p>}
           <button className="primary" disabled={busy} onClick={original}>{g.openAs || g.hasWork ? 'Continue with this project' : 'Work on this project'}</button></section>
-        <section><h3>A working copy</h3><p>Copies the whole project folder and works there. Exporting writes into the copy; the original is never changed.</p>{(g.openAs || g.hasWork) && <p className="muted">It copies what is in SoundSwitch now, without your unsaved work, notes and history from this app.</p>}
+        <section><h3>A working copy</h3><p>Copies the whole project folder and works there. Exporting writes into the copy; the original is never changed.</p>{(g.openAs || g.hasWork) && <p className="muted">It copies what is in SoundSwitch now, without your unsaved work, AI Context and history from this app.</p>}
           <label className="field"><span>Name of the copy</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
           <div className="field"><span>Kept in</span><div className="row between"><small>{folder}</small><button disabled={busy} onClick={() => void choose('Choose where to keep the copy').then((at) => { if (at) setFolder(at) })}>Change</button></div></div>
           <button disabled={busy || !name.trim()} onClick={() => copy(folder, name)}>Create working copy</button></section>

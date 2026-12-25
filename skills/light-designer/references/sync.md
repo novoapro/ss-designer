@@ -1,6 +1,6 @@
 # Making fixtures work together
 
-Recipes in beats. `A`, `B`, `C` are fixtures or groups in the order they stand in the room, as seen from it. If you do not know that order, find it in the labels and notes, or ask.
+Recipes in beats. `A`, `B`, `C` are fixtures or groups in the order they stand in the room, as seen from it. If you do not know that order, find it in the room, labels and AI Context, or ask.
 
 ## What can differ per fixture
 

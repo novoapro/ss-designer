@@ -16,7 +16,7 @@ For "random colours", "make it unpredictable", "shuffle these", "something diffe
 
 ## Roll with code, not in your head
 
-A sequence you invent is not random: it repeats itself and avoids what chance would do. Write a small script in a temporary folder, use a **seed**, and put the seed in the loop's note, so "the same but calmer" and "another one" are both possible. This is a start to adapt, not the only form:
+A sequence you invent is not random: it repeats itself and avoids what chance would do. Write a small script in a temporary folder, use a **seed**, and put the seed in the loop's AI Context, so "the same but calmer" and "another one" are both possible. This is a start to adapt, not the only form:
 
 ```js
 // node random.mjs > changes.json
@@ -39,7 +39,7 @@ const fades = steps(0, LENGTH, [4, 8]).map((s, i, all) => { const end = i === al
 const turn = deck(LIGHTS), hits = steps(0, LENGTH, [1]).map((s) => ({ ...s, light: turn(), top: pick([60, 80, 100]) }))
 const tracks = LIGHTS.map((fixture) => ({ fixture, intensity: { active: [{ from: 0, to: LENGTH }], points: hits.flatMap((h) => (h.light === fixture ? [{ beat: h.from, percent: h.top }, { beat: h.to, percent: 0 }] : [{ beat: h.from, percent: 0 }, { beat: h.to, percent: 0 }])) } }))
 
-console.log(JSON.stringify({ autoloops: [{ schema: 'autoloop/v1', id: 'dealt-hits', name: 'Dealt Hits', bank: 1, lengthBeats: LENGTH, about: { note: 'The hit lands on a random wash every beat, while the colour drifts. Seed 7.', request: 'random washes', energy: 'high', tags: ['random'], buttonColour: '#8000FF' }, main: { colour: fades }, tracks }] }))
+console.log(JSON.stringify({ autoloops: [{ schema: 'autoloop/v1', id: 'dealt-hits', name: 'Dealt Hits', bank: 1, lengthBeats: LENGTH, about: { context: 'The hit lands on a random wash every beat, while the colour drifts. Seed 7.', request: 'random washes', energy: 'high', tags: ['random'], buttonColour: '#8000FF' }, main: { colour: fades }, tracks }] }))
 ```
 
 ## What each layer needs
@@ -58,7 +58,7 @@ console.log(JSON.stringify({ autoloops: [{ schema: 'autoloop/v1', id: 'dealt-hit
 - **Relate the lights.** Deal once and share it: twins get the same roll, a mirrored one, or take turns from one deck. A separate roll for every light on every layer is noise.
 - **Roll several, keep one.** Try 5 to 10 seeds and choose by the sheet: the strongest contrast near the end of a phrase, no long run in one place, a seam that closes. Swapping two steps by hand is fine.
 - **It repeats.** The loop plays the same roll every time. For more variety make it longer, or make two or three with different seeds.
-- **Count flashes on the worst bar**, not on average, over the whole room. The limit under Energy in SKILL.md holds here too: steps of 1/8 or 1/16 bar pass it at most tempos, so use them for a few beats only, or as fades. Notes such as "never strobe" and level limits narrow what you deal from.
+- **Count flashes on the worst bar**, not on average, over the whole room. The limit under Energy in SKILL.md holds here too: steps of 1/8 or 1/16 bar pass it at most tempos, so use them for a few beats only, or as fades. AI Context such as "never strobe" and level limits narrow what you deal from.
 - **Replacing part of a loop:** leave the rest exactly as it is, and cut what crosses the edge (Changing existing work in SKILL.md).
 
 Then check it like any other loop. "Something changes at bar" may list nearly every bar here, because the user asked for it; the lead, the rest and the seam still have to be there. Tell the user what was left to chance, what was not, and that you can roll again.

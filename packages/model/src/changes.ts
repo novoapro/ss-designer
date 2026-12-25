@@ -1,7 +1,9 @@
+import { contextOf, fingerprint, hasContextFor, liveMemory } from './context.ts'
 import { normaliseLook, normaliseLoop, same } from './convert.ts'
 import { modelKey } from './fixture-type.ts'
 import { placesIn } from './playback.ts'
 import { findVenue, groupsOf, newGroupId, parentOf, setGroups, venueOf } from './rig.ts'
+import type { Room } from './room.ts'
 import { LOOP_SLOTS, type Autoloop, type Changes as ChangesInput, Changes, type Project, type StaticLook, type VenueInfo } from './schema.ts'
 import type { Issue } from './validate.ts'
 
@@ -34,26 +36,26 @@ export function applyChanges(project: Project, input: ChangesInput, /** The firs
   }
 
   const { positions, attributeCues } = p.venue
-  const remember = (notes: Record<string, string>, id: string, note?: string) => { if (note?.trim()) notes[id] = note.trim(); else if (note !== undefined) delete notes[id] }
+  const remember = (all: Record<string, string>, id: string, text?: string) => { if (text?.trim()) all[id] = text.trim(); else if (text !== undefined) delete all[id] }
   const paint = (id: string, colour: string | null | undefined) => {
     if (colour === undefined) return
-    const { [id]: _old, ...rest } = p.notes.eventColours ?? {}, next = colour ? { ...rest, [id]: colour.toUpperCase() } : rest
-    if (Object.keys(next).length) p.notes.eventColours = next; else delete p.notes.eventColours
+    const { [id]: _old, ...rest } = p.context.eventColours ?? {}, next = colour ? { ...rest, [id]: colour.toUpperCase() } : rest
+    if (Object.keys(next).length) p.context.eventColours = next; else delete p.context.eventColours
   }
-  const upsert = <T extends { id: string; name: string }>(what: string, list: T[], notes: Record<string, string>, wanted: { id?: string | undefined; name?: string | undefined; note?: string | undefined; colour?: string | null | undefined }[] | undefined, key: string, make: (id: string, name: string, i: number) => T, edit: (x: T, i: number) => void) => wanted?.forEach((w, i) => {
+  const upsert = <T extends { id: string; name: string }>(what: string, list: T[], all: Record<string, string>, wanted: { id?: string | undefined; name?: string | undefined; context?: string | undefined; colour?: string | null | undefined }[] | undefined, key: string, make: (id: string, name: string, i: number) => T, edit: (x: T, i: number) => void) => wanted?.forEach((w, i) => {
     let x = w.id ? list.find((o) => o.id === w.id) : undefined
     if (w.id && !x) return void issues.push(problem(`${key}[${i}].id`, `there is no ${what} "${w.id}"; leave out the id to create one`, list.map((o) => `${o.id} (${o.name})`)))
     if (!x && !w.name) return void issues.push(problem(`${key}[${i}].name`, `a new ${what} needs a name`))
     if (!x) list.push(x = make(crypto.randomUUID().toUpperCase(), w.name!, i))
     else if (w.name) x.name = w.name
     edit(x, i)
-    remember(notes, x.id, w.note); paint(x.id, w.colour)
+    remember(all, x.id, w.context); paint(x.id, w.colour)
   })
-  upsert('position', positions, p.notes.positions, c.positions, 'positions', (id, name) => ({ id, name, aim: [] }), (x, i) => {
+  upsert('position', positions, p.context.positions, c.positions, 'positions', (id, name) => ({ id, name, aim: [] }), (x, i) => {
     const aim = c.positions![i]!.aim?.map((a) => ({ ...a, pan: Number(a.pan.toFixed(2)), tilt: Number(a.tilt.toFixed(2)) })) ?? []
     x.aim = [...x.aim.map((a) => aim.find((n) => n.fixture === a.fixture) ?? a), ...aim.filter((n) => !x.aim.some((a) => a.fixture === n.fixture))]
   })
-  upsert('attribute cue', attributeCues, p.notes.attributeCues, c.attributeCues, 'attributeCues', (id, name) => ({ id, name, settings: [] }), (x, i) => { x.settings = c.attributeCues![i]!.settings ?? x.settings })
+  upsert('attribute cue', attributeCues, p.context.attributeCues, c.attributeCues, 'attributeCues', (id, name) => ({ id, name, settings: [] }), (x, i) => { x.settings = c.attributeCues![i]!.settings ?? x.settings })
   for (const [shape, colour] of Object.entries(c.movementColours ?? {})) paint(shape, colour)
   /** Loops and looks may name a position or cue instead of giving its id, so one bundle can create and use it. */
   const resolve = (list: { id: string; name: string }[], ref: string) => {
@@ -109,9 +111,9 @@ export function applyChanges(project: Project, input: ChangesInput, /** The firs
     if (p.autoloops.length + p.staticLooks.length === before) issues.push(problem(`delete[${i}]`, `there is no loop, look, position, attribute cue or group "${id}"`))
     unplace(id)
   })
-  /** Whoever sends a whole loop or look back without its note did not mean to remove it. */
+  /** Whoever sends a whole loop or look back without its context did not mean to remove it. */
   const about = <T extends StaticLook['about']>(next: T, old: StaticLook['about']): { about?: NonNullable<T> } => {
-    const { note: _n, ...rest } = next ?? {}, note = (next?.note ?? old?.note)?.trim(), made = { ...rest, ...(note ? { note } : {}) }
+    const { context: _c, ...rest } = next ?? {}, context = (next?.context ?? old?.context)?.trim(), made = { ...rest, ...(context ? { context } : {}) }
     return Object.keys(made).length ? { about: made as NonNullable<T> } : {}
   }
   c.autoloops?.forEach(({ bank, slot, about: told, ...rest }, i) => {
@@ -180,28 +182,28 @@ export function applyChanges(project: Project, input: ChangesInput, /** The firs
     else issues.push(problem(`moveLooks[${i}].look`, `there is no static look "${m.look}"`))
   })
   c.banks?.forEach((b, i) => { const hit = bankOf(b.number, `banks[${i}].number`); if (hit) hit.name = b.name })
-  if (c.notes) p.notes = c.notes
-  for (const [id, note] of Object.entries(c.notesOn ?? {})) {
+  if (c.context) p.context = c.context
+  for (const [id, context] of Object.entries(c.contextOn ?? {})) {
     const hit = [...p.autoloops, ...p.staticLooks].find((x) => x.id === id)
-    if (hit) { const next = about({ ...hit.about, note }, undefined).about; if (next) hit.about = next; else delete hit.about }
-    else if (positions.some((x) => x.id === id)) remember(p.notes.positions, id, note)
-    else if (attributeCues.some((x) => x.id === id)) remember(p.notes.attributeCues, id, note)
-    else issues.push(problem(`notesOn.${id}`, `there is no loop, look, position or attribute cue "${id}"; for a light, use "learned"`))
+    if (hit) { const next = about({ ...hit.about, context }, undefined).about; if (next) hit.about = next; else delete hit.about }
+    else if (positions.some((x) => x.id === id)) remember(p.context.positions, id, context)
+    else if (attributeCues.some((x) => x.id === id)) remember(p.context.attributeCues, id, context)
+    else issues.push(problem(`contextOn.${id}`, `there is no loop, look, position or attribute cue "${id}"; for a light, use "learned"`))
   }
-  for (const [id, { note, model, manual, mount }] of Object.entries(c.learned ?? {})) {
+  for (const [id, { context, model, manual, mount }] of Object.entries(c.learned ?? {})) {
     const f = p.venue.fixtures.find((x) => x.id === id)
     if (f && model) {
-      const key = modelKey(f), m = p.notes.models[key] ?? {}, lines = m.notes?.split('\n') ?? []
-      if (!lines.includes(model)) p.notes.models[key] = { ...m, notes: [...lines, model].join('\n') }
+      const key = modelKey(f), m = p.context.models[key] ?? {}, lines = m.context?.split('\n') ?? []
+      if (!lines.includes(model)) p.context.models[key] = { ...m, context: [...lines, model].join('\n') }
     }
     if (f && manual) {
-      const key = modelKey(f), m = p.notes.models[key] ?? {}
-      if (m.manual && m.manual !== manual) issues.push(problem(`learned.${id}.manual`, `the notes on this model already have a manual: ${m.manual}`))
-      else p.notes.models[key] = { ...m, manual }
+      const key = modelKey(f), m = p.context.models[key] ?? {}
+      if (m.manual && m.manual !== manual) issues.push(problem(`learned.${id}.manual`, `this model already has a manual: ${m.manual}`))
+      else p.context.models[key] = { ...m, manual }
     }
-    if (!note && !mount && f) continue
-    const n = p.notes.fixtures[id] ?? {}, known = n.notes?.split('\n') ?? []
-    p.notes.fixtures[id] = { ...n, ...(note && !known.includes(note) ? { notes: [...known, note].join('\n') } : {}), ...(mount ? { mount } : {}) }
+    if (!context && !mount && f) continue
+    const n = p.context.fixtures[id] ?? {}, known = n.context?.split('\n') ?? []
+    p.context.fixtures[id] = { ...n, ...(context && !known.includes(context) ? { context: [...known, context].join('\n') } : {}), ...(mount ? { mount } : {}) }
   }
   for (const [id, to] of Object.entries(c.replace ?? {})) {
     const list = [positions, attributeCues].find((l) => l.some((x) => x.id === id))
@@ -224,8 +226,17 @@ export function applyChanges(project: Project, input: ChangesInput, /** The firs
     if (uses.length) { issues.push(problem('delete', `"${item.name}" is used in ${uses.length} loop${uses.length > 1 ? 's' : ''} or look${uses.length > 1 ? 's' : ''} (${uses.slice(0, 5).map((u) => u.name).join(', ')}${uses.length > 5 ? '...' : ''}); say in "replace" what should take its place`)); continue }
     p.venue.positions = p.venue.positions.filter((x) => x.id !== id)
     p.venue.attributeCues = p.venue.attributeCues.filter((x) => x.id !== id)
-    delete p.notes.positions[id]; delete p.notes.attributeCues[id]; paint(id, null)
+    delete p.context.positions[id]; delete p.context.attributeCues[id]; paint(id, null)
   }
+  // Last, so a memory always belongs to the text as these changes leave it.
+  for (const [id, text] of Object.entries(c.memory ?? {})) {
+    const from = contextOf(p, id)
+    if (text !== null && !from) { issues.push(problem(`memory.${id}`, hasContextFor(p, id) ? 'it has no AI Context to make a memory of' : `there is nothing called "${id}" that has an AI Context`)); continue }
+    const { [id]: _old, ...rest } = p.memory ?? {}
+    p.memory = text === null ? rest : { ...rest, [id]: { text, of: fingerprint(from!) } }
+  }
+  const memory = liveMemory(p)
+  if (memory) p.memory = memory; else delete p.memory
   if (issues.length) throw new InvalidError('The changes could not be applied.', issues)
   p.autoloops.sort((a, b) => a.slot - b.slot)
   p.staticLooks.sort((a, b) => a.slot - b.slot)
@@ -233,8 +244,8 @@ export function applyChanges(project: Project, input: ChangesInput, /** The firs
 }
 
 function aboutChanges(x: StaticLook['about'], y: StaticLook['about']): string[] {
-  const rest = (a: StaticLook['about']) => ({ ...a, buttonColour: undefined, buttonMode: undefined, note: undefined })
-  return [...(x?.buttonColour === y?.buttonColour ? [] : [`button colour ${y?.buttonColour ?? 'no longer set'}`]), ...(x?.buttonMode === y?.buttonMode ? [] : [`button mode ${y?.buttonMode ?? 'no longer set'}`]), ...(x?.note === y?.note ? [] : [y?.note ? x?.note ? 'note edited' : 'note added' : 'note removed']), ...(same(rest(x), rest(y)) ? [] : ['description edited'])]
+  const rest = (a: StaticLook['about']) => ({ ...a, buttonColour: undefined, buttonMode: undefined, context: undefined })
+  return [...(x?.buttonColour === y?.buttonColour ? [] : [`button colour ${y?.buttonColour ?? 'no longer set'}`]), ...(x?.buttonMode === y?.buttonMode ? [] : [`button mode ${y?.buttonMode ?? 'no longer set'}`]), ...(x?.context === y?.context ? [] : [y?.context ? x?.context ? 'AI Context edited' : 'AI Context added' : 'AI Context removed']), ...(same(rest(x), rest(y)) ? [] : ['description edited'])]
 }
 
 /** Loops and looks that use a position or attribute cue. */
@@ -243,7 +254,7 @@ export const usesOf = (p: Project, id: string): { id: string; name: string }[] =
   ...p.staticLooks.filter((l) => l.fixtures.some((f) => f.position === id)),
 ]
 
-export interface Difference { kind: 'created' | 'changed' | 'deleted'; type: 'autoloop' | 'static look' | 'position' | 'attribute cue' | 'group' | 'bank' | 'notes'; id: string; name: string; details: string[] }
+export interface Difference { kind: 'created' | 'changed' | 'deleted'; type: 'autoloop' | 'static look' | 'position' | 'attribute cue' | 'group' | 'bank' | 'context' | 'memory'; id: string; name: string; details: string[] }
 
 type Timed = { beat?: number; from?: number; to?: number }
 /** Names the beats that differ, so a reviewer can see an edit stayed where it was meant to. */
@@ -292,15 +303,20 @@ export function diffProjects(before: Project, after: Project): Difference[] {
     const details = [...(a && a.name !== b.name ? [`renamed from "${a.name}"`] : []), ...(a && !same(kept(a.loops, b.loops), kept(b.loops, a.loops)) ? ['loops reordered'] : [])]
     if (details.length) out.push({ kind: 'changed', type: 'bank', id: `bank-${b.number}`, name: b.name, details })
   }
-  if (!same(before.notes, after.notes)) {
+  if (!same(before.context, after.context)) {
     const changed = (a: Record<string, unknown>, b: Record<string, unknown>) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !same(a[k], b[k]))
     const nameOf = (id: string) => [...after.venue.positions, ...after.venue.attributeCues, ...after.venue.fixtures, ...before.venue.positions, ...before.venue.attributeCues].find((x) => x.id === id)?.name ?? id
-    const a = before.notes, b = after.notes
-    out.push({ kind: 'changed', type: 'notes', id: 'notes', name: 'Notes', details: [
-      ...changed(a.models, b.models).map((k) => `notes on every ${k}`),
-      ...[...changed(a.fixtures, b.fixtures), ...changed(a.positions, b.positions), ...changed(a.attributeCues, b.attributeCues)].map((id) => `note on ${nameOf(id)}`),
-      ...changed(a.eventColours ?? {}, b.eventColours ?? {}).map((id) => `timeline colour of ${nameOf(id)}`), ...(a.general !== b.general ? ['general notes'] : []), ...(same(a.palette, b.palette) ? [] : ['colour palette']), ...(same(a.fixtureOrder, b.fixtureOrder) ? [] : ['fixture order']), ...(same(a.manualFixtures, b.manualFixtures) ? [] : ['fixtures typed in by hand']),
+    const a = before.context, b = after.context, words = (r?: Room) => r && [r.context, ...r.objects.map((o) => o.context)].filter(Boolean)
+    out.push({ kind: 'changed', type: 'context', id: 'context', name: 'AI Context', details: [
+      ...changed(a.models, b.models).map((k) => `AI Context of every ${k}`),
+      ...[...changed(a.fixtures, b.fixtures), ...changed(a.positions, b.positions), ...changed(a.attributeCues, b.attributeCues)].map((id) => `AI Context of ${nameOf(id)}`),
+      ...changed(a.eventColours ?? {}, b.eventColours ?? {}).map((id) => `timeline colour of ${nameOf(id)}`), ...(a.general !== b.general ? ['general AI Context'] : []), ...changed(a.rooms ?? {}, b.rooms ?? {}).map((id) => (same(words(a.rooms?.[id]), words(b.rooms?.[id])) ? 'the room' : 'the room and its AI Context')), ...(same(a.palette, b.palette) ? [] : ['colour palette']), ...(same(a.fixtureOrder, b.fixtureOrder) ? [] : ['fixture order']), ...(same(a.manualFixtures, b.manualFixtures) ? [] : ['fixtures typed in by hand']),
     ] })
+  }
+  if (!same(before.memory ?? {}, after.memory ?? {})) {
+    const was = before.memory ?? {}, now = after.memory ?? {}, ids = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((id) => !same(was[id], now[id]))
+    const all = [...after.autoloops, ...after.staticLooks, ...after.venue.positions, ...after.venue.attributeCues, ...after.venue.fixtures], nameOf = (id: string) => all.find((x) => x.id === id)?.name ?? (id.startsWith('room:') ? 'the room' : id.replace(/^model:/, ''))
+    out.push({ kind: 'changed', type: 'memory', id: 'memory', name: 'AI memory', details: ids.map((id) => `${nameOf(id)}: ${now[id] ? (was[id] ? 'rewritten' : 'made') : 'removed'}`) })
   }
   return out
 }

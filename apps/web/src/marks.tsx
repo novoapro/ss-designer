@@ -10,7 +10,7 @@ export const toneKey = (i: Pick<Item, 'kind' | 'ev'>) => (i.kind === 'movements'
 const listOf = (project: Project, kind: Kind): readonly string[] => (kind === 'positions' ? project.venue.positions.map((x) => x.id) : kind === 'cues' ? project.venue.attributeCues.map((x) => x.id) : SHAPES)
 /** The colour on the timeline, chosen or automatic, and one that can be read on it. */
 export function tone(project: Project, kind: Kind, id: string | undefined): CSSProperties {
-  const c = eventColour(project.notes, id ?? '', listOf(project, kind)), [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number]
+  const c = eventColour(project.context, id ?? '', listOf(project, kind)), [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number]
   return { '--tone': c, '--ink': r * 0.299 + g * 0.587 + b * 0.114 > 125 ? '#101216' : '#fff' } as CSSProperties
 }
 export const autoTone = (project: Project, kind: Kind, id: string) => automatic(listOf(project, kind).indexOf(id))

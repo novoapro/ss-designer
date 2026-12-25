@@ -43,15 +43,15 @@ export function validateProject(p: Project, baseline?: Baseline): Issue[] {
 
   const ids = new Set(p.venue.fixtures.map((f) => f.id))
   const models = new Set(p.venue.fixtures.map(modelKey))
-  for (const key of Object.keys(p.notes.models)) if (!models.has(key)) report('error', 'notes.json', `models.${key}`, `there is no fixture of the model "${key}"`, [...models])
-  for (const [key, m] of Object.entries(p.notes.models)) {
+  for (const key of Object.keys(p.context.models)) if (!models.has(key)) report('error', 'context.json', `models.${key}`, `there is no fixture of the model "${key}"`, [...models])
+  for (const [key, m] of Object.entries(p.context.models)) {
     const names = p.venue.fixtures.filter((f) => modelKey(f) === key).flatMap((f) => f.attributes.map((x) => x.name))
     // A light can lose a channel in SoundSwitch, so what was said about it must not stop an import.
-    for (const c of Object.keys(m.channels ?? {})) if (names.length && !names.includes(c)) report('warning', 'notes.json', `models.${key}.channels.${c}`, `this model has no attribute "${c}"`, [...new Set(names)])
+    for (const c of Object.keys(m.channels ?? {})) if (names.length && !names.includes(c)) report('warning', 'context.json', `models.${key}.channels.${c}`, `this model has no attribute "${c}"`, [...new Set(names)])
   }
-  for (const [v, r] of Object.entries(p.notes.rooms ?? {})) for (const o of r.objects) for (const id of o.holds ?? []) if (!ids.has(id)) report('warning', 'notes.json', `rooms.${v}.objects.${o.id}.holds`, `there is no fixture "${id}"`, [...ids])
-  for (const [v, r] of Object.entries(p.notes.rooms ?? {})) for (const o of r.objects) for (const [id, host] of Object.entries(o.shares ?? {})) if (!o.holds?.includes(id) || !o.holds.includes(host)) report('warning', 'notes.json', `rooms.${v}.objects.${o.id}.shares.${id}`, `both "${id}" and "${host}" must be in holds, so this does nothing`)
-  for (const id of Object.keys(p.notes.fixtures)) if (!ids.has(id)) report('error', 'notes.json', `fixtures.${id}`, `there is no fixture "${id}"`, [...ids])
+  for (const [v, r] of Object.entries(p.context.rooms ?? {})) for (const o of r.objects) for (const id of o.holds ?? []) if (!ids.has(id)) report('warning', 'context.json', `rooms.${v}.objects.${o.id}.holds`, `there is no fixture "${id}"`, [...ids])
+  for (const [v, r] of Object.entries(p.context.rooms ?? {})) for (const o of r.objects) for (const [id, host] of Object.entries(o.shares ?? {})) if (!o.holds?.includes(id) || !o.holds.includes(host)) report('warning', 'context.json', `rooms.${v}.objects.${o.id}.shares.${id}`, `both "${id}" and "${host}" must be in holds, so this does nothing`)
+  for (const id of Object.keys(p.context.fixtures)) if (!ids.has(id)) report('error', 'context.json', `fixtures.${id}`, `there is no fixture "${id}"`, [...ids])
 
   validateVenue(p, baseline?.venue, report)
   // Checked even on untouched loops and looks, because what they point to can be deleted.
@@ -171,7 +171,7 @@ function validateLoop(l: Autoloop, p: Project, report: Report) {
     if (s.to - s.from > LONG_STROBE) warn(`main.strobe[${i}]`, `strobes for ${s.to - s.from} beats without a break`)
   })
   if (m.strobe?.length) for (const f of p.venue.fixtures) {
-    if (p.notes.fixtures[f.id]?.noStrobe && f.capabilities.strobe) warn('main.strobe', `notes say ${label(f)} should not strobe, and main strobe affects every fixture`)
+    if (p.context.fixtures[f.id]?.noStrobe && f.capabilities.strobe) warn('main.strobe', `the AI Context says ${label(f)} should not strobe, and main strobe affects every fixture`)
   }
   const smoke = new Map<string, number>()
   const flagSmoke = (f: string, to: number, from: number) => { if (to - from > LONG_SMOKE) warn('main.cues', `${f} makes smoke for ${to - from} beats without being switched off`) }
@@ -198,7 +198,7 @@ function validateLoop(l: Autoloop, p: Project, report: Report) {
     if (t.positions && !f.capabilities.position) err(`${at}.positions`, `${label(f)} cannot move`)
     blocks(`${at}.colour`, t.colour); blocks(`${at}.strobe`, t.strobe); blocks(`${at}.movements`, t.movements)
     t.strobe?.forEach((s, j) => { if (s.to - s.from > LONG_STROBE) warn(`${at}.strobe[${j}]`, `strobes for ${s.to - s.from} beats without a break`) })
-    if (t.strobe?.length) for (const x of f.members ?? [f]) if (p.notes.fixtures[x.id]?.noStrobe && x.capabilities.strobe) warn(`${at}.strobe`, `notes say ${label(x)} should not strobe`)
+    if (t.strobe?.length) for (const x of f.members ?? [f]) if (p.context.fixtures[x.id]?.noStrobe && x.capabilities.strobe) warn(`${at}.strobe`, `the AI Context says ${label(x)} should not strobe`)
     if (t.positions) {
       const { active, points: own } = t.positions
       blocks(`${at}.positions.active`, active); points(`${at}.positions.points`, own)
@@ -214,8 +214,8 @@ function validateLoop(l: Autoloop, p: Project, report: Report) {
         if (!t.intensity!.points.some((q) => q.beat >= r.from && q.beat <= r.to)) warn(`${at}.intensity.active[${j}]`, 'has no intensity points, so the level there is undefined')
       })
       for (const x of f.members ?? [f]) {
-        const max = p.notes.fixtures[x.id]?.maxIntensity
-        if (max !== undefined && t.intensity.points.some((q) => q.percent > max)) warn(`${at}.intensity`, `notes limit ${label(x)} to ${max}%`)
+        const max = p.context.fixtures[x.id]?.maxIntensity
+        if (max !== undefined && t.intensity.points.some((q) => q.percent > max)) warn(`${at}.intensity`, `the settings of the light limit ${label(x)} to ${max}%`)
       }
     }
     const colour = t.colour?.flatMap((c) => [c.start, c.end]).flatMap((c) => (f.members ?? [f]).map((x) => wheelWarning(x, c))).find(Boolean)
@@ -240,15 +240,15 @@ function validateLook(l: StaticLook, p: Project, report: Report) {
     if (venues && f.venue !== home.id) err(`${at}.fixture`, `${label(f)} is in ${venueOf(p.venue, f).name}, and this look belongs to ${home.name}; make a look for each venue`)
     if (used.has(f.id)) err(`${at}.fixture`, `${f.id} is listed twice`)
     used.add(f.id)
-    const c = f.capabilities, note = p.notes.fixtures[f.id]
+    const c = f.capabilities, own = p.context.fixtures[f.id]
     if (t.intensity !== undefined && !c.dimmer) err(`${at}.intensity`, `${label(f)} has no dimmer`)
     if (t.colour && !takesColour(f)) err(`${at}.colour`, `${label(f)} cannot change colour`)
     if (t.strobe && !c.strobe) err(`${at}.strobe`, `${label(f)} cannot strobe`)
     if (t.position && !c.position) err(`${at}.position`, `${label(f)} cannot move`)
     const names = f.attributes.map((a) => a.name)
     for (const name of Object.keys(t.attributes ?? {})) if (!names.includes(name)) err(`${at}.attributes`, `${label(f)} has no attribute "${name}"`, names)
-    if (t.strobe && note?.noStrobe) warn(`${at}.strobe`, `notes say ${label(f)} should not strobe`)
-    if (note?.maxIntensity !== undefined && (t.intensity ?? 0) > note.maxIntensity) warn(`${at}.intensity`, `notes limit ${label(f)} to ${note.maxIntensity}%`)
+    if (t.strobe && own?.noStrobe) warn(`${at}.strobe`, `the AI Context says ${label(f)} should not strobe`)
+    if (own?.maxIntensity !== undefined && (t.intensity ?? 0) > own.maxIntensity) warn(`${at}.intensity`, `the settings of the light limit ${label(f)} to ${own.maxIntensity}%`)
     const colour = t.colour && wheelWarning(f, t.colour)
     if (colour) warn(`${at}.colour`, colour)
     const not = missing([f], [t.colourExtra])

@@ -5,7 +5,7 @@ import { FIXTURE_TYPES, modelKey, type FixtureType } from '../../../../packages/
 import { takesColour } from '../../../../packages/model/src/rig.ts'
 import type { Room } from '../../../../packages/model/src/room.ts'
 import type { Signal } from '../../../../packages/model/src/simulate.ts'
-import type { Fixture, Notes, Project } from '../api'
+import type { Fixture, AiContext, Project } from '../api'
 import { Dialog } from '../dialog'
 import { GOBO_NAMES, GOBO_PATHS } from '../live/gobos'
 import RoomView, { type Source } from '../live/RoomView'
@@ -21,16 +21,16 @@ const GoboPicture = ({ of }: { of: Gobo }) => <svg className="gobo" viewBox="0 0
 export interface Described { type: FixtureType; body: Body | undefined; channels: Record<string, ChannelUse> | undefined }
 
 /** What a model is built like and what its channel values do, with the light itself beside it to try them on. */
-export function Describe({ project, notes, fixture: f, alike, use, close }: { project: Project; notes: Notes; fixture: Fixture; alike: number; use: (d: Described) => void; close: () => void }) {
-  const key = modelKey(f), m = notes.models[key] ?? {}, [type, setType] = useState(typeFor(f, notes)), [own, setOwn] = useState<Body>(m.body ?? {}), [channels, setChannels] = useState(m.channels ?? {}), [tab, setTab] = useState<'build' | 'channels'>('build')
+export function Describe({ project, context, fixture: f, alike, use, close }: { project: Project; context: AiContext; fixture: Fixture; alike: number; use: (d: Described) => void; close: () => void }) {
+  const key = modelKey(f), m = context.models[key] ?? {}, [type, setType] = useState(typeFor(f, context)), [own, setOwn] = useState<Body>(m.body ?? {}), [channels, setChannels] = useState(m.channels ?? {}), [tab, setTab] = useState<'build' | 'channels'>('build')
   const [tried, setTried] = useState<Record<string, number>>({}), [level, setLevel] = useState(100), [colour, setColour] = useState(f.wheelColours?.[1]?.colour ?? '#FF7A1A'), [edited, setEdited] = useState<string>()
   // The light alone in a small room, as it is described now.
   const shown = useMemo(() => {
-    const { place: _p, ...rest } = notes.fixtures[f.id] ?? {}
-    return { venue: { ...project.venue, fixtures: [f] }, notes: { ...notes, fixtures: { [f.id]: { ...rest, type, place: HELD } }, models: { [key]: { ...m, body: own, channels } } } }
-  }, [project, notes, f, type, own, channels])
-  const body = bodyOf(f, shown.notes), usual = usualBody(f, type), uses = channelUses(f, shown.notes)
-  const signal: Signal = { colour: takesColour(f) ? colour : undefined, level: f.capabilities.dimmer ? level : 0, strobe: 0, position: undefined, values: tried, aim: f.capabilities.position ? aimAt(headSetup(project.venue, shown.notes, f.id), 40, -22) : undefined }
+    const { place: _p, ...rest } = context.fixtures[f.id] ?? {}
+    return { venue: { ...project.venue, fixtures: [f] }, context: { ...context, fixtures: { [f.id]: { ...rest, type, place: HELD } }, models: { [key]: { ...m, body: own, channels } } } }
+  }, [project, context, f, type, own, channels])
+  const body = bodyOf(f, shown.context), usual = usualBody(f, type), uses = channelUses(f, shown.context)
+  const signal: Signal = { colour: takesColour(f) ? colour : undefined, level: f.capabilities.dimmer ? level : 0, strobe: 0, position: undefined, values: tried, aim: f.capabilities.position ? aimAt(headSetup(project.venue, shown.context, f.id), 40, -22) : undefined }
   const now = useRef(signal); now.current = signal
   const [source] = useState<Source>(() => ({ running: () => true, at: () => performance.now() / 1000, beat: () => performance.now() / 500, signal: () => now.current, subscribe: () => () => {} }))
   const set = <K extends keyof Body>(k: K, v: Body[K]) => setOwn((o) => { const { [k]: _old, ...rest } = o; return v === usual[k] ? rest : { ...rest, [k]: v } })

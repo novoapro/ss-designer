@@ -3,6 +3,7 @@ import { constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readF
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import type { z } from 'zod'
 import { forgetButtons, paintButtons, planButtons, shownButtons, wantedButtons, type ButtonColours } from './buttons.ts'
+import { liveMemory } from './context.ts'
 import { applyChanges, diffProjects, InvalidError, pathOf, type Difference } from './changes.ts'
 import { arranged, fixtureId, same, type Known } from './convert.ts'
 import { parentOf } from './rig.ts'
@@ -14,7 +15,7 @@ import { aligned, fixtureChanges, mergeProjects, sameShow, type Choice, type Mer
 import { MANUALS, storeManual } from './manuals.ts'
 import { canonical, discard, exchange, folderAt, isBusy, move, patiently, pause, soundSwitchState } from './platform.ts'
 import { installKit, kitStatus, provide, type KitStatus } from './kit.ts'
-import { MOVEMENT_SHAPES, Autoloop, Banks, jsonSchemas, Notes, StaticLook, VenueLists, type Changes, type Project, type VenueInfo } from './schema.ts'
+import { MOVEMENT_SHAPES, Autoloop, Banks, jsonSchemas, AiContext, MemoryFile, StaticLook, VenueLists, type Changes, type Project, type VenueInfo } from './schema.ts'
 import { dropEmpty, readSource, mismatch, writeProject, type ExportResult, type Files, type Source, summarise } from './translate.ts'
 import { upgraded } from './upgrade.ts'
 import { validateProject, type Issue } from './validate.ts'
@@ -318,7 +319,7 @@ export class Workspace {
     const now = this.readNow(id), mine = this.load(id), { project, conflicts, notes } = mergeProjects(this.readSaved(id).project, mine, now.project, choices, (v) => now.source.venues.find((x) => x.guid === v)?.trackList?.next)
     const open = conflicts.filter((c) => !choices[c.key] || !c.choices.includes(choices[c.key]!))
     if (open.length) throw new ConflictError(`Changed both here and in SoundSwitch: ${open.map((c) => `${c.type} "${c.name}"`).join(', ')}. Choose what to keep.${open.some((c) => !c.suggested) ? ' Every slot is used, so there is no room to keep both versions.' : ''}`)
-    const next = withNotes(project, mine), errors = this.check(id, next, now.source).filter((i) => i.level === 'error')
+    const next = withContextLeft(project, mine), errors = this.check(id, next, now.source).filter((i) => i.level === 'error')
     if (errors.length) throw new InvalidError('Nothing was imported, because the two versions do not fit together.', errors)
     storable(next)
     this.adopt(id, now.files, next, request)
@@ -434,8 +435,10 @@ export class Workspace {
     mkdirSync(join(dir, 'static-looks'))
     mkdirSync(join(dir, 'schema'))
     writeFileSync(join(dir, 'venue.json'), json(p.venue))
-    writeFileSync(join(dir, 'notes.json'), json(p.notes))
+    writeFileSync(join(dir, 'context.json'), json(p.context))
     writeFileSync(join(dir, 'banks.json'), json(p.banks))
+    const memory = liveMemory(p)
+    if (memory) writeFileSync(join(dir, 'memory.json'), json({ schema: 'memory/v1', memory }))
     for (const l of p.autoloops) writeFileSync(join(dir, 'autoloops', `${l.id}.json`), json(l))
     for (const l of p.staticLooks) writeFileSync(join(dir, 'static-looks', `${l.id}.json`), json(l))
     for (const [n, s] of Object.entries(jsonSchemas())) writeFileSync(join(dir, 'schema', `${n}.json`), json(s))
@@ -447,7 +450,7 @@ export class Workspace {
       const err = (path: string, message: string) => { issues.push({ level: 'error', file, path, message }); return undefined }
       let raw: unknown
       try { raw = JSON.parse(readFileSync(join(dir, file), 'utf8')) } catch (e) { return err('', `cannot be read: ${(e as Error).message}`) }
-      const r = schema.safeParse(raw)
+      const r = schema.safeParse(renamed(file, raw))
       if (r.success) return r.data
       for (const i of r.error.issues) err(pathOf(i.path), i.message)
       return undefined
@@ -458,7 +461,7 @@ export class Workspace {
         if (v && `${v.id}.json` !== f) issues.push({ level: 'error', file: `${folder}/${f}`, path: 'id', message: `the file name must match the id "${v.id}"` })
         return v ? [v] : []
       }).sort((a, b) => a.slot - b.slot)
-    const notes = load('notes.json', Notes), banks = load('banks.json', Banks)
+    const context = load(existsSync(join(dir, 'context.json')) ? 'context.json' : 'notes.json', AiContext), memory = existsSync(join(dir, 'memory.json')) ? load('memory.json', MemoryFile)?.memory : undefined, banks = load('banks.json', Banks)
     const autoloops = all('autoloops', Autoloop) as Autoloop[], staticLooks = all('static-looks', StaticLook) as StaticLook[]
     let venue: VenueInfo | undefined
     try {
@@ -467,8 +470,8 @@ export class Workspace {
       if (lists.success) venue = { ...raw, ...lists.data }
       else for (const i of lists.error.issues) issues.push({ level: 'error', file: 'venue.json', path: pathOf(i.path), message: i.message })
     } catch (e) { issues.push({ level: 'error', file: 'venue.json', path: '', message: `cannot be read: ${(e as Error).message}` }) }
-    if (issues.length || !notes || !banks || !venue) throw new InvalidError('The project files contain errors.', issues)
-    return { venue, notes, banks, autoloops, staticLooks }
+    if (issues.length || !context || !banks || !venue) throw new InvalidError('The project files contain errors.', issues)
+    return { venue, context, banks, autoloops, staticLooks, ...(memory ? { memory } : {}) }
   }
 
   /** Which way a head faces is worked out from its positions. When they are all deleted, the imported ones still tell. */
@@ -478,9 +481,9 @@ export class Workspace {
     p.venue.lookSlots = was.lookSlots
     for (const v of p.venue.venues ?? []) v.lookSlots = was.venues?.find((x) => x.id === v.id)?.lookSlots ?? v.lookSlots
     for (const f of p.venue.fixtures) {
-      if (!f.capabilities.position || p.notes.fixtures[f.id]?.frontPan !== undefined) continue
+      if (!f.capabilities.position || p.context.fixtures[f.id]?.frontPan !== undefined) continue
       const aimed = (v: VenueInfo) => v.positions.some((x) => x.aim.some((a) => a.fixture === f.id))
-      if (!aimed(p.venue) && aimed(was)) p.notes.fixtures[f.id] = { ...p.notes.fixtures[f.id], frontPan: headSetup(was, p.notes, f.id).frontPan }
+      if (!aimed(p.venue) && aimed(was)) p.context.fixtures[f.id] = { ...p.context.fixtures[f.id], frontPan: headSetup(was, p.context, f.id).frontPan }
     }
     return p
   }
@@ -501,13 +504,13 @@ export class Workspace {
       if (f.cells > 1 && was?.id !== now?.id) issues.push({ level: 'error', file: 'venue.json', path: 'groups', message: `${f.name} is part of one light with ${f.cells} parts, so it has to stay ${was ? `in "${was.name}"` : 'outside other groups'}. The whole light can go into a group` })
     }
     if (!same(fixed(p.venue), fixed(s.project.venue))) issues.push({ level: 'error', file: 'venue.json', path: '', message: 'fixtures, DMX addresses and venues are read-only; change them in SoundSwitch and import again' })
-    for (const [key, m] of Object.entries(p.notes.models)) for (const f of m.dmxMapFiles ?? []) if (!existsSync(this.dir(id, MANUALS, f))) issues.push({ level: 'warning', file: 'notes.json', path: `models.${key}.dmxMapFiles`, message: `the file ${f} is no longer in ${MANUALS}/; add it again` })
+    for (const [key, m] of Object.entries(p.context.models)) for (const f of m.dmxMapFiles ?? []) if (!existsSync(this.dir(id, MANUALS, f))) issues.push({ level: 'warning', file: 'context.json', path: `models.${key}.dmxMapFiles`, message: `the file ${f} is no longer in ${MANUALS}/; add it again` })
     if (!s.venue.positionList && p.venue.positions.length) issues.push({ level: 'error', file: 'venue.json', path: 'positions', message: 'the position list of this project could not be read, so none can be added' })
     if (!s.venue.cueList && p.venue.attributeCues.length) issues.push({ level: 'error', file: 'venue.json', path: 'attributeCues', message: 'the attribute cue list of this project could not be read, so none can be added' })
     return issues
   }
 
-  /** Keeps a picture or PDF of a manual with the project. It counts once the notes on a model name it. */
+  /** Keeps a picture or PDF of a manual with the project. It counts once the AI Context of a model names it. */
   addManual(id: string, name: string, bytes: Uint8Array): string { return storeManual(this.dir(id), name, bytes) }
   manual(id: string, file: string): string {
     const at = /^[a-z0-9-]+\.(png|jpg|gif|webp|pdf)$/.test(file) ? this.dir(id, MANUALS, file) : undefined
@@ -551,7 +554,7 @@ export class Workspace {
     if (source === 'app') {
       const [first, ...more] = diffProjects(current, next)
       if (!first) return issues
-      const what = `${first.kind[0]!.toUpperCase()}${first.kind.slice(1)} ${first.type}${first.type === 'notes' ? '' : ` "${first.name}"`}`
+      const what = `${first.kind[0]!.toUpperCase()}${first.kind.slice(1)} ${first.type}${first.type === 'context' || first.type === 'memory' ? '' : ` "${first.name}"`}`
       this.begin(id, what + (more.length ? ` and ${more.length} more` : ''), 'app')
     }
     this.swap(id, (dir) => this.writeProjectDir(dir, next))
@@ -609,20 +612,31 @@ export class Workspace {
   }
 }
 
+/** What was called notes before it was AI Context, in projects and their history from then. */
+function renamed(file: string, raw: unknown): unknown {
+  type Any = Record<string, unknown>
+  const thing = (x: unknown): x is Any => !!x && typeof x === 'object' && !Array.isArray(x), rename = (x: unknown, from: string) => { if (!thing(x) || !(from in x)) return x; const { [from]: text, ...rest } = x; return { ...rest, context: rest.context ?? text } }
+  if (!thing(raw)) return raw
+  if (file.startsWith('autoloops/') || file.startsWith('static-looks/')) return thing(raw.about) ? { ...raw, about: rename(raw.about, 'note') } : raw
+  if (raw.schema !== 'notes/v1') return raw
+  const each = (x: unknown) => (thing(x) ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, rename(v, 'notes')])) : x)
+  return { ...raw, schema: 'context/v1', ...('models' in raw ? { models: each(raw.models) } : {}), fixtures: each(raw.fixtures) }
+}
+
 /** What cannot be read back must never be stored: after a first import there would be nothing to undo to. */
 function storable(p: Project) {
   const issues: Issue[] = [], look = (file: string, schema: z.ZodType, value: unknown) => { const r = schema.safeParse(value); if (!r.success) for (const i of r.error.issues) issues.push({ level: 'error', file, path: pathOf(i.path), message: i.message }) }
   for (const l of p.autoloops) look(`autoloops/${l.id}.json ("${l.name}")`, Autoloop, l)
   for (const l of p.staticLooks) look(`static-looks/${l.id}.json ("${l.name}")`, StaticLook, l)
-  look('banks.json', Banks, p.banks); look('notes.json', Notes, p.notes); look('venue.json', VenueLists, p.venue)
+  look('banks.json', Banks, p.banks); look('context.json', AiContext, p.context); look('venue.json', VenueLists, p.venue)
   if (issues.length) throw new InvalidError('Nothing was imported, because the SoundSwitch project has something in it that this app cannot hold.', issues)
 }
 
-/** Notes about things that are gone would be refused, so only those that still apply stay. Undo has the rest. */
-function withNotes(p: Project, mine: Project): Project {
-  const keep = <T>(notes: Record<string, T>, items: { id: string }[]) => Object.fromEntries(Object.entries(notes).filter(([id]) => items.some((x) => x.id === id)))
-  const { venue, notes: n } = p
-  return { ...p, notes: { ...n, models: keep(mine.notes.models, venue.fixtures.map((f) => ({ id: modelKey(f) }))), fixtures: keep(n.fixtures, venue.fixtures), positions: keep(n.positions, venue.positions), attributeCues: keep(n.attributeCues, venue.attributeCues), ...(n.eventColours ? { eventColours: Object.fromEntries(Object.entries(n.eventColours).filter(([id]) => (MOVEMENT_SHAPES as readonly string[]).includes(id) || [...venue.positions, ...venue.attributeCues].some((x) => x.id === id))) } : {}) } }
+/** Context about things that are gone would be refused, so only those that still apply stay. Undo has the rest. */
+function withContextLeft(p: Project, mine: Project): Project {
+  const keep = <T>(context: Record<string, T>, items: { id: string }[]) => Object.fromEntries(Object.entries(context).filter(([id]) => items.some((x) => x.id === id)))
+  const { venue, context: n } = p
+  return { ...p, context: { ...n, models: keep(mine.context.models, venue.fixtures.map((f) => ({ id: modelKey(f) }))), fixtures: keep(n.fixtures, venue.fixtures), positions: keep(n.positions, venue.positions), attributeCues: keep(n.attributeCues, venue.attributeCues), ...(n.eventColours ? { eventColours: Object.fromEntries(Object.entries(n.eventColours).filter(([id]) => (MOVEMENT_SHAPES as readonly string[]).includes(id) || [...venue.positions, ...venue.attributeCues].some((x) => x.id === id))) } : {}) } }
 }
 
 export { writeFolder }

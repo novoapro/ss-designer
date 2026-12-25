@@ -26,8 +26,8 @@ export const inOrder = <T,>(items: T[], id: (x: T) => string, order: string[]): 
 }
 /** Done once on load, so every screen lists fixtures alike. */
 const arranged = (l: Loaded): Loaded => {
-  const { venue, notes } = l.project
-  return { ...l, project: { ...l.project, venue: { ...venue, fixtures: inOrder(venue.fixtures, (f) => f.id, notes.fixtureOrder), positions: venue.positions.map((p) => ({ ...p, aim: inOrder(p.aim, (a) => a.fixture, notes.fixtureOrder) })) } } }
+  const { venue, context } = l.project
+  return { ...l, project: { ...l.project, venue: { ...venue, fixtures: inOrder(venue.fixtures, (f) => f.id, context.fixtureOrder), positions: venue.positions.map((p) => ({ ...p, aim: inOrder(p.aim, (a) => a.fixture, context.fixtureOrder) })) } } }
 }
 
 export const api = {
