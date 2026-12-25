@@ -17,7 +17,7 @@ export interface Look {
   name: string
   intensity: { key: number; value: number }[]
   strobe: { key: number; value: number }[]
-  /** `extra` holds the channels RGB has no room for, such as UV, on lights that have them. */
+  /** `extra` is 0xAAWWUU00: amber, white and UV, on lights that have them. */
   colour: { key: number; argb: number; extra?: number }[]
   position: { key: number; guid: string }[]
   attributes: { row: number; attribute: number; value: number }[]
@@ -26,8 +26,8 @@ export interface LookSlot extends Look { start: number; end: number }
 export interface Venue {
   guid: string; name: string; venueCount: number
   profiles: Profile[]; fixtures: PatchedFixture[]; groups: FixtureGroup[]; positions: Position[]; attributeCues: AttributeCue[]; looks: LookSlot[]
-  /** SoundSwitch 2.11 and later: whether it hides each look slot as empty, and where that byte is, counted from the end of the last look. */
-  lookFlags: { offset: number; hidden: boolean }[]
+  /** SoundSwitch 2.11 and later: whether it hides each look slot as empty, and where that byte is, counted from the end of the last look. The slot's movement effects and fades follow it, up to `end`. */
+  lookFlags: { offset: number; end: number; hidden: boolean }[]
   /** Where the profiles written in this venue start, and its first patched light. */
   profileStarts: number[]; patchStart: number | undefined
   /** Its lights and groups as one tree, and where that is in the file. */
@@ -239,7 +239,7 @@ function readLookFlags(d: Uint8Array, at: number): Venue['lookFlags'] {
     check(flag <= 1 && effects <= 4096)
     io.pos += effects * MOVEMENT_EFFECT + 16
     check(io.pos <= d.length)
-    return { offset, hidden: flag === 1 }
+    return { offset, end: io.pos - at, hidden: flag === 1 }
   })) ?? []
 }
 export const lookIsEmpty = (l: Look) => !(l.intensity.length || l.strobe.length || l.colour.length || l.position.length || l.attributes.length)
@@ -501,7 +501,9 @@ function rebuild<T, W extends { guid: string; name: string }>(what: string, old:
   return { items, order: same ? order : [...root.filter((e) => typeof e === 'number'), ...order.filter((i) => inside.has(i))], folders }
 }
 
-export interface VenueEdit { venue: Venue; /** All groups the venue should have. */ groups?: FixtureGroup[]; /** The number the next light or group gets, when a later one is known than the file has. */ next?: number | undefined; positions?: Position[]; attributeCues?: AttributeCue[]; looks?: Map<number, Look> }
+export interface VenueEdit { venue: Venue; /** All groups the venue should have. */ groups?: FixtureGroup[]; /** The number the next light or group gets, when a later one is known than the file has. */ next?: number | undefined; positions?: Position[]; attributeCues?: AttributeCue[]; looks?: Map<number, Look>
+  /** Looks that changed slot, as new to old (counted from 0): their movement effects and fades go with them. */
+  lookMoves?: Map<number, number> }
 /** Writes `next` over the venue file: positions, attribute cues and the given look slots of one venue. The rest is copied as it is. */
 export const writeVenue = (d: Uint8Array, venue: Venue, next: Omit<VenueEdit, 'venue'> & { prune?: boolean }): Uint8Array => writeVenues(d, [{ venue, ...next }], next.prune)
 
@@ -543,13 +545,19 @@ export function writeVenues(d: Uint8Array, edits: VenueEdit[], prune = false): U
     if (!venue.trackList) throw new FormatError(`The lights of "${venue.name}" could not be read, so they cannot be grouped.`)
     splices.push({ start: venue.trackList.start, end: venue.trackList.end, bytes: regrouped({ ...venue.trackList, next: Math.max(next, venue.trackList.next) }, groups) })
   }
-  for (const { venue, looks } of edits) {
+  for (const { venue, looks, lookMoves } of edits) {
     looks?.forEach((change, i) => { const io = new IO(); look(io, change); splices.push({ start: venue.looks[i]!.start, end: venue.looks[i]!.end, bytes: io.done() }) })
     const hidden = hiddenLooks(venue)
     venue.lookFlags.forEach((f, i) => {
       const change = looks?.get(i), want = change ? lookIsEmpty(change) : f.hidden && !hidden.includes(i), start = venue.looks.at(-1)!.end + f.offset
       if (want !== f.hidden) splices.push({ start, end: start + 1, bytes: Uint8Array.of(want ? 1 : 0) })
     })
+    // The slots left behind get the records that were in the way, so every record is still there once.
+    const from = [...(lookMoves ?? [])], left = from.map(([, a]) => a).filter((a) => !lookMoves!.has(a)), over = from.map(([b]) => b).filter((b) => !from.some(([, a]) => a === b)), last = venue.looks.at(-1)!.end
+    for (const [to, at] of [...from, ...left.map((a, i) => [a, over[i]!] as const)]) {
+      const a = venue.lookFlags[at], b = venue.lookFlags[to]
+      if (a && b && a !== b) splices.push({ start: last + b.offset + 1, end: last + b.end, bytes: d.slice(last + a.offset + 1, last + a.end) })
+    }
   }
   if (lead.attributeCues) {
     const l = rebuild<RawSetting, AttributeCue>('attribute cue', lead.venue.cueList, lead.attributeCues, () => edits.map(({ venue }) => ({ venue: venue.guid, values: [] })),

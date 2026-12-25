@@ -16,7 +16,7 @@ Run it as `./ssd` in the project folder. `./ssd --help` lists every command. Fol
 ## Steps
 
 1. `ssd describe`: fixtures and what each can do, positions, attribute cues, banks, free slots and the user's notes. Always start here. If there is no `./ssd` where you are, ask the user to open the project in the app and start you with the command shown there under Work with Claude.
-2. `ssd list [text]` and `ssd show <id>`: read what exists. If there are loops, look at one before writing your first.
+2. `ssd list [text]` and `ssd show <id>`: read what exists, with the note on each. If there are loops, look at one before writing your first.
 3. `ssd begin "<the user's request>"`: starts a change set. Once per request.
 4. Write a changes file in a temporary folder and run `ssd apply <file>`. It is all or nothing. On `ERROR`, fix what it names and apply again; `allowed:` lists valid values. Read every `WARNING` and fix it unless it is intended.
 5. `ssd sheet <loop id>` shows what every fixture does in each bar, venue by venue. Read it for every loop you made or changed.
@@ -31,25 +31,30 @@ Every key is optional. `ssd schema changes` prints the full schema.
 {
   "autoloops": [ { ...loop, "bank": 1 } ],
   "staticLooks": [ { ...look } ],
-  "positions": [ { "name": "Balcony", "aim": [ { "fixture": "fx-31", "pan": 30, "tilt": 70 } ], "note": "Over the crowd" } ],
-  "attributeCues": [ { "name": "MH - Star Prism", "settings": [ { "fixture": "fx-31", "attribute": "Gobo", "value": 86 } ], "note": "For big moments" } ],
+  "positions": [ { "name": "Balcony", "aim": [ { "fixture": "fx-31", "pan": 30, "tilt": 70 } ], "note": "Over the crowd", "colour": "#FF7AC6" } ],
+  "attributeCues": [ { "name": "MH - Star Prism", "settings": [ { "fixture": "fx-31", "attribute": "Gobo", "value": 86 } ], "note": "For big moments", "colour": "#A97BFF" } ],
+  "movementColours": { "circle": "#4CD97B" },
   "replace": { "<old position or cue id>": "<new id or name, or null>" },
   "learned": { "fx-31": { "model": "Gobo: 0 open, 86 star (told by the user)", "note": "Left of the booth", "mount": "hanging" } },
   "rename": { "loop-004": "New name" },
   "buttonColours": { "loop-004": "#FF00FF", "look-007": "#FFFFFF" },
   "buttonModes": { "look-007": "press" },
+  "notesOn": { "loop-004": "Slow and warm for the first dance. The heads lead, the washes only breathe" },
   "move": [ { "loop": "loop-004", "bank": 2, "position": 1 } ],
+  "moveLooks": [ { "look": "look-007", "slot": 33 } ],
   "banks": [ { "number": 2, "name": "Party" } ],
   "delete": [ "look-007" ]
 }
 ```
 
 - **Create:** choose a new id (lowercase words with hyphens) and omit `slot`. A new loop needs `bank`.
-- **Edit:** `ssd show <id>`, change only what is needed, and send the **whole** loop or look back with the same id. Anything you leave out is removed. Keep `slot` as shown; leave out `bank` unless the loop should move. Keep `about` as it is unless the idea of the loop changed.
+- **Edit:** `ssd show <id>`, change only what is needed, and send the **whole** loop or look back with the same id. Anything you leave out is removed. Keep `slot` as shown; leave out `bank` unless the loop should move. Keep `about` as it is unless the idea of the loop changed; then bring its `note` up to date.
+- **Notes:** every loop, look, position and cue can have one: what it is for, for the user and for the next agent. See Notes below.
 - **Button colour:** every loop and look has a button in SoundSwitch and on the user's MIDI controller. **Give each one you create** a `buttonColour` in its `about`; the `light-designer` skill says how to choose it. For ones that exist, use `buttonColours` above, which needs no resending, and only when the user asks. It changes no lights. Black is refused, because SoundSwitch takes it as "no colour". `list` shows the colour each button has now. One you set none for keeps it.
 - **Button mode, static looks only:** `toggle` switches the look on and, pressed again, off; `press` shows it only while the button is held. **Give each look you create** a `buttonMode` in its `about`; the `light-designer` skill says which. For ones that exist, use `buttonModes` above, only when the user asks. `list` shows the mode each look has now, last on its line. Without a `buttonMode`, a button keeps that; a new look starts as `press`. When you turn a look into a different one, choose its mode, colour and the rest of `about` again. If the user says a button works wrongly but its mode here is already right, change nothing: tell them so, and that SoundSwitch gets it when they use Export in the app. Autoloops have no mode.
 - **Rename, move, delete:** use the keys above; do not resend the content. `rename` and `delete` also take position and cue ids.
 - A bank holds 32 loops. If it is full, tell the user and ask what should make room. Never delete to make room on your own. One changes file can swap loops between full banks: only the final result has to fit.
+- **Sort looks:** `moveLooks` gives looks a new slot, all at once, so two looks switch places when each gets the slot of the other. `list` shows the slots. Only when the user asks: they know their pads by place.
 - **`learned`** adds a line to the notes, and can record how a head is mounted. Use `model` for what is true for every light of the same brand and model, such as what a channel's values do: give it once, on any one of them. Use `note` for what is true only for that light, such as where it stands or a fault. Use it for confirmed facts only: what the user told you, or a DMX chart that matches the fixture. It never replaces existing notes. `manual` records the web address of a manual whose DMX map matches, if the model has none.
 - **`notes`** replaces **all** notes of the project, so use it only for what `learned` cannot do, such as the setup of a moving head, and only when the user asked for that correction. Read `project/notes.json` right before, change only those fields in a copy, send the whole object as `notes`, and check with `ssd diff` that nothing else changed. `ssd schema notes` lists the fields.
 
@@ -66,20 +71,51 @@ These are shared building blocks: changing one changes every loop and look that 
   - Take the ranges from the manual for the model, never from a similar light.
   - Correct it with `notes` (above), or point the user to **The picture points the wrong way?** on the Venue page of the app. Then read the directions in `describe` again. It moves no light, but changes what `ssd aim` gives from now on.
 - **Attribute cue:** raw 0-255 values. What a number does depends on the fixture. Look in the notes on its model and on the fixture, and in existing cues, then in the DMX map or manual the user gave for the model (`describe` shows them), then in its DMX chart on the web. The channels of a map must match the ones in `describe`. If none has it, ask the user and wait. Never use a guessed value. Save the answer with `learned`. A cue that switches something on needs a partner that switches it off.
-- **Notes** say what one looks like and when to use it. Write one for everything you create, and read them before choosing. If existing ones have none, their name and values are all you know.
+- Read their notes before choosing one. If existing ones have none, their name and values are all you know.
+
+## Notes: what each one is for
+
+A note is where the next round of changes starts. It is kept with the project only and never reaches SoundSwitch, so write it for whoever works on this next.
+
+- **Where:** `about.note` in a loop or look, `note` on a position or cue. `list` and `describe` show them at the end of the line, `show` in full. For one that exists, `notesOn` sets it without resending the rest, and takes the id of any of the four.
+- **Before you change something, read its note** and take it as the goal, unless the user now says otherwise. If it has none, work out the goal from the name, `about` and the content.
+- **Write one for everything you create**, in 2 to 4 plain sentences: the goal (which moment, how it should feel), the idea that carries it (who leads, what is held back), and what must stay when it is changed. For a position or cue: what it looks like, when to use it, and the cue that ends it. Do not list events, beats or values: those can be read from the content. `request` is what the user asked for, the note is what you made of it.
+- **After a change, bring it up to date** when the goal or idea changed, and add what the user told you about it ("too busy for dinner"), as that is worth the most next time. Send the complete text, since it replaces the old one. Keep what the user wrote that still holds. Leaving `note` out keeps the old one; an empty text removes it.
+- Do not add notes to things the request is not about, unless the user asks for it.
+
+## Colours on the timeline
+
+In the app, the user reads a loop by shape and colour: a pin is a position, a hexagon an attribute cue, a capsule a movement, stripes a strobe. Each position, cue and movement shape has one colour, the same in every loop, and **the colour says what it is for**. It is kept with the notes, never reaches SoundSwitch, and is neither a colour of light nor a button colour.
+
+| Colour | Means | Use it for |
+|---|---|---|
+| Red `#FF4D4D` | Peak | the biggest moments: drops, strobes, hits |
+| Orange `#FF8A3D` | Build | tension that rises towards a peak |
+| Yellow `#FFD23F` | Accent | a short highlight within a steady part |
+| Green `#4CD97B` | Groove | steady motion that keeps a loop going |
+| Cyan `#3FD0E0` | Calm | soft and slow, for quiet parts |
+| Blue `#5B8CFF` | Base | the resting state a loop returns to |
+| Violet `#A97BFF` | Texture | gobos, prisms, patterns and colour effects |
+| Pink `#FF7AC6` | People | aimed at the crowd, the couple or the stage |
+| Grey `#9AA3AD` | Off | ends or resets something |
+
+- **Give every position and cue you create** a `colour` from this table, by its job in the show and not by the light it makes: a red gobo is still texture. When two fit, take the one that says when to use it. The cue that switches something off is grey, whatever it ends.
+- **Read them as intent.** `describe` shows them as `{timeline #FF4D4D Peak}`. One without it has none yet: the app shows an automatic, muted colour that means nothing. Use the exact values above, as another colour has no meaning to anyone.
+- For ones that exist, set `colour` with only the `id`, or `movementColours` for shapes, when the user asks for it. `null` goes back to automatic. Never change one the user chose unless they ask.
+- **Codes:** the user sees every position and cue as a code of three characters, such as D7K, on the timeline and in the lists. It belongs to the position or cue, not to one event: it is the same in every loop and wherever it is used. `describe` prints it after the id, and `ssd show D7K` finds what it stands for. When the user names a code, look it up there. In your answers give the name with the code and the bar: "Balcony (D7K) at bar 5". In a changes file use the id, never the code. Movements and strobes have no code: name them by shape or speed, and bar.
 
 ## Autoloop
 
 ```json
 {
   "schema": "autoloop/v1", "id": "gold-pulse", "name": "Gold Pulse", "bank": 1, "lengthBeats": 64,
-  "about": { "request": "elegant gold", "energy": "mid", "tags": ["nye"], "buttonColour": "#FFB000" },
+  "about": { "note": "Elegant gold for the hour before midnight: rich, never frantic. The washes pulse, one head answers in white from the middle on. Keep it free of other colours.", "request": "elegant gold", "energy": "mid", "tags": ["nye"], "buttonColour": "#FFB000" },
   "main": {
     "intensity": [ { "beat": 0, "percent": 100 }, { "beat": 2, "percent": 40 }, { "beat": 4, "percent": 100 } ],
     "colour": [ { "from": 0, "to": 32, "start": "#FFD700", "end": "#FF9000" }, { "from": 32, "to": 64, "start": "#FF9000", "end": "#FFD700" } ],
     "strobe": [ { "from": 62, "to": 64, "start": 80, "end": 80 } ],
     "positions": [ { "beat": 0, "position": "<position id>" } ],
-    "movements": [ { "from": 0, "to": 64, "shape": "circle", "speed": { "start": 40, "end": 40 }, "size": { "start": 50, "end": 50 } } ],
+    "movements": [ { "from": 2, "to": 64, "shape": "circle", "speed": { "start": 40, "end": 40 }, "size": { "start": 50, "end": 50 } } ],
     "cues": [ { "beat": 0, "cue": "<attribute cue id>" } ]
   },
   "tracks": [
@@ -93,8 +129,13 @@ These are shared building blocks: changing one changes every loop and look that 
 - **`main` drives every fixture**, including the laser and the light on an LED smoke machine. To keep one dark, give it a track that is active for the whole loop with points at 0 percent. A fixture in `tracks` overrides it: colour wherever it has a colour block, intensity only inside its `active` ranges.
 - **Intensity ramps** from point to point. For a sudden change put two points on the same beat: `{"beat":4,"percent":0},{"beat":4,"percent":100}`. For a steady level, one point at 0 and one at the end.
 - **Colour** fades from `start` to `end`; repeat the colour for a solid block. Blocks must be in time order and not overlap.
+- **White, amber and UV** are LEDs that some lights have next to red, green and blue. `describe` lists them under `can do` ("white with the colour"). They belong to the colour: add `startExtra` and `endExtra` to a block, or `colourExtra` to a light in a look, with `white`, `amber` and `uv` from 0 to 255: `{ "from": 0, "to": 16, "start": "#FF0000", "end": "#000000", "startExtra": { "white": 120 }, "endExtra": { "uv": 255 } }`.
+  - One that is left out is off. They fade, and follow intensity, like the rest of the colour. For only the LED, use `#000000` with it: UV alone is `#000000` with `{ "uv": 255 }`.
+  - `#FFFFFF` is red, green and blue mixed, not the white LED. A light without the LED ignores the value, so a block on `main` with `#000000` and only `uv` leaves every other light dark. Put it on the tracks of the lights that have it.
+  - **Read the channel name in `describe`.** SoundSwitch goes by the kind of channel, and a profile can use the white channel for something else: "white with the colour (channel 8, "Laser Strobe")" means that white in the colour drives the laser's strobe. Give such a light a colour track of its own without white.
+  - These channels are also listed as attributes. In a loop, set them with the colour: SoundSwitch's playback takes them from there.
 - **Strobe** and **attribute cues** exist only on `main`. Strobe reaches every fixture. A cue reaches the fixtures `describe` lists for it and stays in force until another cue changes the same attribute, so set a starting state at beat 0 and end smoke with its OFF cue.
-- **Positions** exist only on `main` and move all moving heads. **Movements** draw a shape around the current position, so set a position first. They go on `main` for all heads, or in the track of one head, which then overrides `main`. `"reverse": true` draws the shape the other way round: give it to one head of a pair to mirror them. Shapes: circle, scan-horizontal, scan-vertical, oval-horizontal, oval-vertical, figure-8-horizontal, figure-8-vertical, square, triple-8-horizontal, triple-8-vertical.
+- **Positions** exist only on `main` and move all moving heads. **Movements** draw a shape around the current position, so set a position first. **Never let a movement run while the position changes**: end it on or before that beat, and start the next one at least 1 beat after it, once the heads have arrived. At beat 0 as well. They go on `main` for all heads, or in the track of one head, which then overrides `main`. `"reverse": true` draws the shape the other way round: give it to one head of a pair to mirror them. Shapes: circle, scan-horizontal, scan-vertical, oval-horizontal, oval-vertical, figure-8-horizontal, figure-8-vertical, square, triple-8-horizontal, triple-8-vertical.
 - Some existing loops have events just past the end. Leave them as they are unless asked.
 - The loop repeats: make the last beat lead back into beat 0.
 
@@ -105,7 +146,7 @@ Most projects have one venue and no groups; `describe` then does not mention the
 - **Venues.** One project can hold the rigs of several places. `describe` lists them under VENUES and says for each light which one it is in. Only the lights of one venue are ever used at the same time.
   - **Loops are shared:** the same loop plays in every venue. `main` drives the lights of whichever venue is in use, and `tracks` holds the lights of all of them side by side. When you edit a loop for one venue, keep the tracks of the others exactly as `show` gives them. `sheet` shows what the loop does in each venue; read every part that you touched, including `main`, which touches all.
   - **Static looks belong to one venue** and use only its lights. Give a new one its `venue`, by name; it can be left out when `fixtures` names lights, as those say it. Each venue has its own slots.
-  - **Positions and attribute cues are shared by name, with values for the lights of each venue.** A position without an `aim` for a head leaves that head where it is. Editing a position changes only the heads you list. A cue's `settings` is the complete list for all venues, so keep the entries of the others. `ssd aim all=0/-30 --venue <name>` aims the heads of one venue.
+  - **Positions and attribute cues are shared by name, with values for the lights of each venue.** A new position needs an `aim` for every moving head of each venue it is for, and `apply` refuses it otherwise. In a venue it has no `aim` for at all, the heads stay where they are. Editing a position changes only the heads you list. A cue's `settings` is the complete list for all venues, so keep the entries of the others. `ssd aim all=0/-30 --venue <name>` aims the heads of one venue.
   - If the request does not say which venue it is for, and it matters, ask.
 - **Groups.** `describe` lists them under GROUPS. A group can hold lights and other groups. In a loop, `tracks` takes a group's id in `fixture`, just like a light's: `{ "fixture": "gr-2", "colour": [ ... ] }`. A light follows its own track first, then its group, then the group around that, then `main`; colour, and intensity inside `active`, are each looked up separately. Use a group's track when its lights do the same, and tracks of single lights for what differs. A static look, position or cue names single lights, never a group.
 - **A light that can do "only its attributes"**, such as an on/off smoke machine, has nothing to put on a track, and the app shows no track for it, also inside a group. Switch it with attribute cues on `main`.
@@ -117,7 +158,7 @@ Most projects have one venue and no groups; `describe` then does not mention the
 ## Static look
 
 ```json
-{ "schema": "static-look/v1", "id": "warm-dinner", "name": "Warm Dinner", "about": { "buttonColour": "#FF8000", "buttonMode": "toggle" },
+{ "schema": "static-look/v1", "id": "warm-dinner", "name": "Warm Dinner", "about": { "note": "Warm light for dinner and speeches. Faces stay visible and nothing moves.", "buttonColour": "#FF8000", "buttonMode": "toggle" },
   "fixtures": [
     { "fixture": "fx-51", "intensity": 60, "colour": "#FFB060" },
     { "fixture": "fx-31", "intensity": 40, "colour": "#FFA500", "position": "<position id>", "attributes": { "Gobo": 0 } } ] }
@@ -132,4 +173,4 @@ SoundSwitch shows looks in 4 banks of 32: slots 1-32 are bank 1, 33-64 bank 2, 6
 - A look listed as "(empty)" does nothing. Ignore it unless the user asks for it.
 - Fixtures, venues and the DMX patch are read-only. If a request needs a fixture that is not there, say so and offer the closest thing the rig can do. Never invent an id.
 - If `describe` shows a fixture as "information only", its DMX map was typed in by hand and it cannot be controlled.
-- Notes in `describe` come from the user. Follow them.
+- Notes on fixtures and the venue in `describe` come from the user. Follow them.

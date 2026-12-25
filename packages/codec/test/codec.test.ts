@@ -72,6 +72,16 @@ describe('venue', () => {
     const back = writeVenue(writeVenue(raw, v, { looks: new Map([[127, { ...v.looks[2]!, name: 'x' }]]) }), readVenue(writeVenue(raw, v, { looks: new Map([[127, { ...v.looks[2]!, name: 'x' }]]) })), { looks: new Map([[127, body(v.looks[127]!)]]) })
     expect(sameBytes(back, raw)).toBe(true)
   })
+  it('takes the movement effects and fades of a look along to its new slot', () => {
+    const end = v.looks[127]!.end, record = (d: Uint8Array, x: typeof v, i: number) => [...d.slice(x.looks[127]!.end + x.lookFlags[i]!.offset + 1, x.looks[127]!.end + x.lookFlags[i]!.end)]
+    const marked = raw.slice()
+    for (const i of [1, 2, 40]) marked[end + v.lookFlags[i]!.end - 1] = i
+    const was = readVenue(marked), body = ({ start: _s, end: _e, ...l }: (typeof v.looks)[number]) => l
+    // 2 goes to 40, and what was in 40 fills the hole, so nothing is lost or there twice.
+    const out = writeVenue(marked, was, { looks: new Map([[40, body(was.looks[2]!)], [2, body(was.looks[40]!)]]), lookMoves: new Map([[40, 2]]) }), now = readVenue(out)
+    expect([1, 2, 40].map((i) => record(out, now, i).at(-1))).toEqual([1, 40, 2])
+    expect([now.lookFlags[40]!.hidden, now.lookFlags[2]!.hidden, now.problems]).toEqual([false, true, []])
+  })
   it('makes SoundSwitch show the looks it holds, also ones an earlier export left hidden', () => {
     expect(v.lookFlags).toHaveLength(128)
     expect(hiddenLooks(v)).toEqual([])

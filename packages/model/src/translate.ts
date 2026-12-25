@@ -85,7 +85,7 @@ export function dropEmpty(project: Project): { project: Project; cleaned: { item
   const next = structuredClone(project), gone = new Set(cues.map((c) => c.id))
   next.staticLooks = next.staticLooks.filter((l) => l.fixtures.length)
   next.venue.attributeCues = next.venue.attributeCues.filter((c) => !gone.has(c.id))
-  for (const id of gone) delete next.notes.attributeCues[id]
+  for (const id of gone) { delete next.notes.attributeCues[id]; delete next.notes.eventColours?.[id] }
   for (const { main } of next.autoloops) if (main.cues?.some((c) => gone.has(c.cue))) { const left = main.cues.filter((c) => !gone.has(c.cue)); if (left.length) main.cues = left; else delete main.cues }
   return { project: next, cleaned: [...looks.map((l) => ({ item: `Static look "${l.name}"`, removed: ['empty, so it is deleted'] })), ...cues.map((c) => ({ item: `Attribute cue "${c.name}"`, removed: ['empty, so it is deleted'] }))] }
 }
@@ -125,13 +125,17 @@ export function writeProject(source: Source, input: Project, options: { clean: b
   }
 
   const looks = venues.map((v) => {
-    const changes = new Map<number, Look>(), mine = project.staticLooks.filter((l) => venueOf(project.venue, l).id === v.guid)
+    const changes = new Map<number, Look>(), moves = new Map<number, number>(), mine = project.staticLooks.filter((l) => venueOf(project.venue, l).id === v.guid)
     for (let i = 0; i < v.looks.length; i++) {
       const { start: _s, end: _e, ...original } = v.looks[i]!
-      const look = mine.find((l) => l.slot === i + 1), before = source.looks.get(lookId(i + 1, v.tag))
+      const look = mine.find((l) => l.slot === i + 1)
       let raw: Look = original
-      if (look) raw = readableToLook(look, v, before && look.id === before.readable.id ? before : undefined)
-      else if (before) raw = { name: String(i + 1), intensity: [], strobe: [], colour: [], position: [], attributes: [] }
+      if (look) {
+        // Found by its id, because it may have been moved here from another slot.
+        const before = source.looks.get(look.id), known = before && venueOf(source.project.venue, before.readable).id === v.guid ? before : undefined
+        raw = readableToLook(look, v, known)
+        if (known && known.readable.slot !== look.slot) moves.set(i, known.readable.slot - 1)
+      } else if (source.looks.has(lookId(i + 1, v.tag))) raw = { name: String(i + 1), intensity: [], strobe: [], colour: [], position: [], attributes: [] }
       if (options.clean && look) {
         raw = structuredClone(raw)
         const removed = cleanLook(raw, v)
@@ -139,7 +143,7 @@ export function writeProject(source: Source, input: Project, options: { clean: b
       }
       if (!same(raw, original)) changes.set(i, raw)
     }
-    return changes
+    return { changes, moves }
   })
   const broken = (l: { items: unknown[]; folders: { items: number[] }[] | undefined } | undefined) => !!l?.folders?.some((f) => f.items.some((i) => i >= l.items.length))
   const positions = edited.positions || broken(source.venue.positionList), cues = edited.cues || broken(source.venue.cueList)
@@ -147,8 +151,8 @@ export function writeProject(source: Source, input: Project, options: { clean: b
   const stale = (l: { items: { body: { venue: string; values: { row: number }[] }[] }[] } | undefined) => (l?.items ?? []).filter((e) => e.body.some((s) => !rows.has(s.venue) || s.values.some((v) => !rows.get(s.venue)!.has(v.row)))).length
   const old = [[stale(source.venue.positionList), 'Positions'], [stale(source.venue.cueList), 'Attribute cues']] as const, prune = options.clean && venues.every((v) => v.complete) && old.some(([n]) => n > 0)
   if (prune) for (const [n, item] of old) if (n) cleaned.push({ item, removed: [`values for removed fixtures in ${n} of them`] })
-  if (looks.some((l) => l.size) || source.venues.some((v) => hiddenLooks(v).length) || positions || cues || edited.groups || prune || source.venues.some((v) => (options.next?.(v.guid) ?? 0) > (v.trackList?.next ?? Infinity))) files.set(VENUES, writeVenues(source.files.get(VENUES)!, source.venues.map((v, i) => ({
-    venue: v, looks: looks[i]!, next: options.next?.(v.guid), ...(edited.groups && !same(venues[i]!.groups, v.groups) ? { groups: venues[i]!.groups } : {}), ...(positions || prune ? { positions: venues[i]!.positions } : {}), ...(cues || prune ? { attributeCues: venues[i]!.attributeCues } : {}),
+  if (looks.some((l) => l.changes.size + l.moves.size) || source.venues.some((v) => hiddenLooks(v).length) || positions || cues || edited.groups || prune || source.venues.some((v) => (options.next?.(v.guid) ?? 0) > (v.trackList?.next ?? Infinity))) files.set(VENUES, writeVenues(source.files.get(VENUES)!, source.venues.map((v, i) => ({
+    venue: v, looks: looks[i]!.changes, lookMoves: looks[i]!.moves, next: options.next?.(v.guid), ...(edited.groups && !same(venues[i]!.groups, v.groups) ? { groups: venues[i]!.groups } : {}), ...(positions || prune ? { positions: venues[i]!.positions } : {}), ...(cues || prune ? { attributeCues: venues[i]!.attributeCues } : {}),
   })), prune))
 
   const slotOf = new Map(project.autoloops.map((l) => [l.id, l.slot - 1]))

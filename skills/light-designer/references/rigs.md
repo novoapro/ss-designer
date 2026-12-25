@@ -4,7 +4,7 @@ Work from `describe`: abilities, channels, notes, places. The names below are ki
 
 ## Sort it first
 
-For each fixture write one line: **wide or narrow, fast or slow, mixes colour or not, moves or not, where it stands.** Fixtures with the same line are a group. Then split each group by place: left and right, inside and outside, front and back, high and low.
+For each fixture write one line: **wide or narrow, fast or slow, mixes colour or not, moves or not, where it stands.** Fixtures with the same line are a group. Add what the notes praise or warn about: it often decides the job. Then split each group by place: left and right, inside and outside, front and back, high and low.
 
 | Can do | Best at | Watch out |
 |---|---|---|

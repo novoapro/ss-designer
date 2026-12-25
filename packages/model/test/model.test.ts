@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { readAutoloop, readLoopIndex, readVenue, sameBytes, writeVenue } from '@ssd/codec'
-import { aimAt, ConflictError, cueSheet, headSetup, InvalidError, poseOf, readFolder, readSource, Workspace, writeProject, type Changes, type Files, type Project } from '../src/index.ts'
+import { eventCodes, aimAt, ConflictError, cueSheet, headSetup, InvalidError, poseOf, readFolder, readSource, Workspace, writeProject, type Changes, type Files, type Project } from '../src/index.ts'
 import { openFiles } from './helpers.ts'
 import { showFiles } from '../../../testkit/show.ts'
 
@@ -221,9 +221,62 @@ describe('workspace', () => {
   })
 })
 
+describe('notes on loops, looks, positions and cues', () => {
+  const ws = new Workspace(join(root, 'noted')), id = openFiles(ws, files, 'Show.ssproj'), start = ws.load(id)
+  const [loop, look, position, star] = [start.autoloops[0]!, start.staticLooks.find((l) => l.fixtures.length)!, start.venue.positions[0]!, start.venue.attributeCues[0]!]
+  const now = () => { const p = ws.load(id); return [p.autoloops.find((l) => l.id === loop.id)!.about?.note, p.staticLooks.find((l) => l.id === look.id)!.about?.note, p.notes.positions[position.id], p.notes.attributeCues[star.id]] }
+  it('are set in one way for all four, and never reach SoundSwitch', () => {
+    const before = ws.export(id).files
+    ws.begin(id, 'notes')
+    ws.apply(id, { notesOn: { [loop.id]: ' For dinner ', [look.id]: 'For speeches', [position.id]: 'Over the bar', [star.id]: 'Stars' } })
+    expect(now()).toEqual(['For dinner', 'For speeches', 'Over the bar', 'Stars'])
+    expect(ws.diff(id).map((d) => `${d.type}: ${d.details.join()}`)).toEqual(expect.arrayContaining(['autoloop: note added', 'static look: note added']))
+    const after = ws.export(id).files
+    expect([...after.keys()]).toEqual([...before.keys()])
+    for (const [n, b] of before) expect(Buffer.from(after.get(n)!).equals(Buffer.from(b)), n).toBe(true)
+    expect(() => ws.apply(id, { notesOn: { 'fx-31': 'x' } })).toThrow(InvalidError)
+  })
+  it('stay when a loop or look is sent back without them, and go with an empty text', () => {
+    const p = ws.load(id), l = p.autoloops.find((x) => x.id === loop.id)!, k = p.staticLooks.find((x) => x.id === look.id)!
+    ws.apply(id, { autoloops: [{ ...l, about: { energy: 'low' } }], staticLooks: [{ ...k, about: undefined }] })
+    expect([now().slice(0, 2), ws.load(id).autoloops.find((x) => x.id === loop.id)!.about]).toEqual([['For dinner', 'For speeches'], { energy: 'low', note: 'For dinner' }])
+    ws.apply(id, { autoloops: [{ ...l, about: { note: '' } }], notesOn: { [look.id]: '', [position.id]: '', [star.id]: '' } })
+    expect(now()).toEqual([undefined, undefined, undefined, undefined])
+    expect(ws.load(id).autoloops.find((x) => x.id === loop.id)).not.toHaveProperty('about')
+  })
+})
+
 describe('positions, attribute cues and loop length', () => {
   const ws = new Workspace(join(root, 'venue')), id = openFiles(ws, files, 'Show.ssproj')
   const back = () => readSource(ws.export(id).files).project
+  it('gives every position and cue a code of three characters that stays when it is renamed and others come or go', () => {
+    const { positions, attributeCues } = ws.load(id).venue, codes = eventCodes({ positions, attributeCues }), all = [...codes.values()]
+    expect([all.length, new Set(all).size]).toEqual([positions.length + attributeCues.length, all.length])
+    expect(all.every((c) => /^[A-Z][A-Z0-9]{2}$/.test(c))).toBe(true)
+    const made = { id: '00000000-0000-0000-0000-000000000001', name: 'New', aim: [] }, later = eventCodes({ positions: [...positions.map((p) => ({ ...p, name: `${p.name} 2` })), made], attributeCues })
+    for (const [key, code] of codes) expect(later.get(key)).toBe(code)
+    // Many of them never share one.
+    const many = Array.from({ length: 1500 }, (_, i) => ({ ...made, id: `x${i}` }))
+    expect(new Set(eventCodes({ positions: many, attributeCues: [] }).values()).size).toBe(1500)
+  })
+
+  it('keeps the timeline colour of positions, cues and movements in the notes, and forgets it with them', () => {
+    const ws = new Workspace(join(root, 'tones')), id = openFiles(ws, files, 'Show.ssproj'), { positions: [p], attributeCues } = ws.load(id).venue, colours = () => ws.load(id).notes.eventColours, before = ws.export(id).files
+    ws.begin(id, 'colours')
+    const c = attributeCues.find((x) => !ws.load(id).autoloops.some((l) => l.main.cues?.some((q) => q.cue === x.id)))!
+    ws.apply(id, { positions: [{ id: p!.id, colour: '#ff7ac6' }], attributeCues: [{ id: c.id, colour: '#FF4D4D' }, { name: 'New one', settings: c.settings, colour: '#9AA3AD' }], movementColours: { circle: '#4CD97B' } })
+    const made = ws.load(id).venue.attributeCues.find((x) => x.name === 'New one')!
+    expect(colours()).toEqual({ [p!.id]: '#FF7AC6', [c.id]: '#FF4D4D', [made.id]: '#9AA3AD', circle: '#4CD97B' })
+    expect(ws.diff(id).find((d) => d.type === 'notes')!.details).toContain(`timeline colour of ${p!.name}`)
+    expect(() => ws.apply(id, { movementColours: { wiggle: '#4CD97B' } } as never)).toThrow()
+    ws.apply(id, { positions: [{ id: p!.id, note: 'Kept' }], delete: [c.id, made.id], movementColours: { circle: null } })
+    expect(colours()).toEqual({ [p!.id]: '#FF7AC6' })
+    ws.apply(id, { positions: [{ id: p!.id, colour: null }] })
+    expect(colours()).toBeUndefined()
+    // Only a cue less than before; nothing of the colours is in the files.
+    expect([...before.keys()]).toEqual([...ws.export(id).files.keys()])
+  })
+
   it('creates a position and a cue and uses them by name in the same step', () => {
     ws.begin(id, 'new cue')
     ws.apply(id, {

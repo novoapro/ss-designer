@@ -1,3 +1,4 @@
+import { mixExtra, said, tidyExtra, type Extra } from '../../../../packages/model/src/extra.ts'
 import { colourAt, levelAt, mix } from '../../../../packages/model/src/playback.ts'
 import type { Autoloop, Fixture, Project } from '../api'
 
@@ -8,7 +9,7 @@ export type Kind = 'intensity' | 'active' | 'colour' | 'strobe' | 'positions' | 
 
 /** One event on the timeline. Which fields are used depends on the kind; the server validates on save. */
 export interface Ev {
-  beat?: number; from?: number; to?: number; percent?: number; start?: string | number; end?: string | number
+  beat?: number; from?: number; to?: number; percent?: number; start?: string | number; end?: string | number; startExtra?: Extra | undefined; endExtra?: Extra | undefined
   position?: string; cue?: string; shape?: Shape; reverse?: boolean; speed?: { start: number; end: number }; size?: { start: number; end: number }
 }
 /** `id` stays the same while an event is dragged past others, unlike its place in the list. */
@@ -21,6 +22,32 @@ export const TITLES: Record<Kind, string> = { intensity: 'Intensity', active: 'O
 
 let nextId = 1
 export const newItem = (owner: string, kind: Kind, ev: Ev): Item => ({ id: nextId++, owner, kind, ev })
+
+/** The position or cue an event uses. */
+export const usedBy = (i: Item) => (i.kind === 'positions' ? i.ev.position : i.kind === 'cues' ? i.ev.cue : undefined)
+/** Both ends of a colour block in words, with white, amber and UV. */
+export const ends = (e: Ev) => [said(String(e.start), e.startExtra), said(String(e.end), e.endExtra)]
+/** An event with other values. A new colour comes with its own white, amber and UV, or none. */
+export function changed(ev: Ev, by: Ev): Ev {
+  const out = { ...ev, ...by }
+  if (typeof by.start === 'string') { const x = tidyExtra(by.startExtra); if (x) out.startExtra = x; else delete out.startExtra }
+  if (typeof by.end === 'string') { const x = tidyExtra(by.endExtra); if (x) out.endExtra = x; else delete out.endExtra }
+  return out
+}
+/** The block with one colour swapped for another, at the ends that have it. The other end of a fade stays. */
+export const swapped = (ev: Ev, from: Ev, to: Ev): Ev => {
+  const [a, b] = ends(ev), old = ends(from)[0]
+  return changed(ev, { ...(a === old ? { start: to.start!, startExtra: to.startExtra } : {}), ...(b === old ? { end: to.end!, endExtra: to.endExtra } : {}) })
+}
+/** Something from the library, to find in the loop. */
+export interface Mark { kind: Kind; ev: Ev }
+/** Whether an event is, or for a colour starts or ends on, this thing from the library. */
+export const isMark = (i: Item, { kind, ev }: Mark) => i.kind === kind && (kind === 'colour' ? ends(i.ev).includes(ends(ev)[0]!) : kind === 'movements' ? i.ev.shape === ev.shape : usedBy(i) !== undefined && usedBy(i) === usedBy({ ...i, ev }))
+/** The positions and cues that do something in this venue, but only to lights that are hidden. One that sets nothing here is not about hidden lights, so it stays. */
+export function onlyFor(project: Project, hidden: ReadonlySet<string>): Set<string> {
+  const lights = new Set(project.venue.fixtures.map((f) => f.id)), away = (list: { fixture: string }[]) => { const here = list.filter((x) => lights.has(x.fixture)); return here.length > 0 && here.every((x) => hidden.has(x.fixture)) }
+  return new Set([...project.venue.positions.filter((p) => away(p.aim)), ...project.venue.attributeCues.filter((c) => away(c.settings))].map((x) => x.id))
+}
 
 export function toItems(loop: Autoloop): Item[] {
   const out: Item[] = []
@@ -105,7 +132,7 @@ export function addItem(items: Item[], length: number, owner: string, kind: Kind
   const inside = lane.find((i) => i.ev.from! <= at && i.ev.to! > at)
   if (inside) {
     if (!Object.keys(ev).length) return undefined
-    const item = { ...inside, ev: { ...inside.ev, ...ev } }
+    const item = { ...inside, ev: changed(inside.ev, ev) }
     return { items: items.map((i) => (i === inside ? item : i)), item }
   }
   const next = lane.find((i) => i.ev.from! >= at), to = Math.min(at + 4, next?.ev.from ?? length, length)
@@ -114,18 +141,41 @@ export function addItem(items: Item[], length: number, owner: string, kind: Kind
   return { items: [...items, item], item }
 }
 
-/** A block cut at `beat`, keeping the colour or level it had there. */
-function cut(ev: Ev, beat: number): Ev {
-  const t = (beat - ev.from!) / (ev.to! - ev.from!), at = (p: { start: number; end: number }) => ({ ...p, end: Math.round((p.start + (p.end - p.start) * t) * 100) / 100 })
+/** The part of a block between two beats, with the colour or level it had there. */
+function part(ev: Ev, from: number, to: number): Ev {
+  const a = Math.max(0, (from - ev.from!) / (ev.to! - ev.from!)), b = Math.min(1, (to - ev.from!) / (ev.to! - ev.from!))
+  const at = (p: { start: number; end: number }) => { const v = (t: number) => Math.round((p.start + (p.end - p.start) * t) * 100) / 100; return { start: v(a), end: v(b) } }
   return {
-    ...ev, to: beat,
-    ...(typeof ev.start === 'string' ? { end: mix(ev.start, String(ev.end), t) } : typeof ev.start === 'number' ? { end: at({ start: ev.start, end: Number(ev.end) }).end } : {}),
+    ...ev, from: Math.max(ev.from!, from), to: Math.min(ev.to!, to),
+    ...(ev.startExtra || ev.endExtra ? { startExtra: mixExtra(ev.startExtra, ev.endExtra, a), endExtra: mixExtra(ev.startExtra, ev.endExtra, b) } : {}),
+    ...(typeof ev.start === 'string' ? { start: mix(ev.start, String(ev.end), a), end: mix(ev.start, String(ev.end), b) } : typeof ev.start === 'number' ? at({ start: ev.start, end: Number(ev.end) }) : {}),
     ...(ev.speed ? { speed: at(ev.speed) } : {}), ...(ev.size ? { size: at(ev.size) } : {}),
   }
 }
+/** Puts these events in the place of what one lane has between two beats. Outside them nothing changes: blocks and ramps that cross an edge are cut there. */
+export function replaceIn(items: Item[], length: number, owner: string, kind: Kind, from: number, to: number, events: Ev[]): { items: Item[]; made: Set<number> } {
+  const fresh = events.map((ev) => newItem(owner, kind, ev)), made = new Set(fresh.map((i) => i.id)), here = (i: Item) => i.owner === owner && i.kind === kind
+  if (isBlock(kind)) return { made, items: [...items.flatMap((i) => (!here(i) || endOf(i.ev) <= from || startOf(i.ev) >= to ? [i] : [
+    ...(startOf(i.ev) < from ? [{ ...i, ev: part(i.ev, -Infinity, from) }] : []), ...(endOf(i.ev) > to ? [newItem(owner, kind, part(i.ev, to, Infinity))] : []),
+  ])), ...fresh] }
+  const inside = (i: Item) => here(i) && startOf(i.ev) >= from && startOf(i.ev) <= to
+  if (kind !== 'intensity') return { made, items: [...items.filter((i) => !inside(i)), ...fresh] }
+  // A level runs on from point to point, so both edges get a point that holds what was there.
+  const points = laneItems(items, owner, kind).map((i) => ({ beat: i.ev.beat!, percent: i.ev.percent! })), ranges = laneItems(items, owner, 'active'), level = (v: number | undefined) => Math.round((v ?? 100) * 100) / 100
+  const edge = (beat: number, percent: number, next: Ev | undefined) => (next?.percent === percent || (owner !== 'main' && !ranges.length) ? [] : [newItem(owner, kind, { beat, percent })])
+  let out = [...items.filter((i) => !inside(i)),
+    ...(from > 0 ? edge(from, level(points.find((p) => p.beat === from)?.percent ?? levelAt(points, from)), events[0]) : []), ...fresh,
+    ...(to < length ? edge(to, level(levelAt(points, to)), events.at(-1)) : [])]
+  // A light's own levels only count inside an override range.
+  if (owner !== 'main' && !ranges.some((r) => r.ev.from! <= from && r.ev.to! >= to)) {
+    const near = ranges.filter((r) => r.ev.from! <= to && r.ev.to! >= from)
+    out = [...out.filter((i) => !near.includes(i)), newItem(owner, 'active', { from: Math.min(from, ...near.map((r) => r.ev.from!)), to: Math.max(to, ...near.map((r) => r.ev.to!)) })]
+  }
+  return { items: out, made }
+}
 /** Everything that happens before `beat`; ramps and fades that cross it end on the value they had there. */
 function upTo(items: Item[], beat: number): Item[] {
-  const out = items.flatMap((i) => (isBlock(i.kind) ? (i.ev.from! >= beat ? [] : [i.ev.to! > beat ? { ...i, ev: cut(i.ev, beat) } : i]) : i.ev.beat! < beat || (i.kind === 'intensity' && i.ev.beat === beat) ? [i] : []))
+  const out = items.flatMap((i) => (isBlock(i.kind) ? (i.ev.from! >= beat ? [] : [i.ev.to! > beat ? { ...i, ev: part(i.ev, -Infinity, beat) } : i]) : i.ev.beat! < beat || (i.kind === 'intensity' && i.ev.beat === beat) ? [i] : []))
   for (const owner of new Set(items.map((i) => i.owner))) {
     const points = laneItems(items, owner, 'intensity')
     if (points.some((p) => p.ev.beat! > beat) && points.some((p) => p.ev.beat! < beat) && !points.some((p) => p.ev.beat === beat))
@@ -163,9 +213,12 @@ export function label(project: Project, i: Pick<Item, 'kind' | 'ev'>): string {
     case 'strobe': return e.start === e.end ? `${e.start}%` : `${e.start} to ${e.end}%`
     case 'intensity': return `${e.percent}%`
     case 'active': return 'Own intensity'
-    case 'colour': return e.start === e.end ? String(e.start) : `${e.start} to ${e.end}`
+    case 'colour': { const [a, b] = ends(e); return a === b ? a! : `${a} to ${b}` }
   }
 }
+/** What an event is, wherever it is used: one position, one cue, one shape of movement, one strobe speed, one colour or fade. */
+export const itemKey = ({ kind, ev }: Pick<Item, 'kind' | 'ev'>) => `${kind} ${ev.position ?? ev.cue ?? ev.shape ?? (kind === 'colour' ? ends(ev).join('-') : `${ev.start ?? ''}-${ev.end ?? ''}`)}`
+
 export const shapeName = (s: string) => { const t = s.replaceAll('-', ' '); return t[0]!.toUpperCase() + t.slice(1) }
 /** "Bar 3.2" = second beat of bar three, the way musicians count. */
 export const barBeat = (b: number) => { const v = Math.max(0, b), beat = Math.floor(v % 4), part = Math.round((v % 1) * 100); return `${Math.floor(v / 4) + 1}.${beat + 1}${part && part < 100 ? `.${String(part).padStart(2, '0')}` : ''}` }

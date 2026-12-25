@@ -21,7 +21,7 @@ Follow two or three of these in a loop. Following fewer than you hear looks conf
 
 4 beats are a bar, 4 bars a small phrase, 8 bars (32 beats) a full one. Most dance music changes there, and people feel it coming.
 
-- Mark the end of each 4 bars lightly (one accent), each 8 bars clearly (a layer changes), and once per loop fully (everything turns).
+- Mark the lines your form needs, and let the others pass. A light accent is enough for 4 bars, a layer for 8, and everything turns once per loop. Marking every line equally makes every loop alike.
 - The bar **before** a line matters as much as the line: thin out, pull in, darken, then arrive.
 
 ## Sections
@@ -67,15 +67,16 @@ The build promises, the gap makes them wait, the drop pays. Over 32 beats, with 
 | Pop, party hits | Gentle in the verse, every beat in the chorus | Bright, one palette per song | Position changes on 16s | Clear sections |
 | Rock | Hits on the snare, bold looks | Amber, red, white | Little: big still pictures | Attack, contrast |
 | Ballad, first dance | None. 16-beat breath at most | Soft, one or two neighbours | Still, or barely moving | One focus, warm, no surprises |
-| Dinner, chill | None | Low, warm, 32-beat fades | None | Nobody should notice it |
+| Dinner, chill | None | Low, warm, 32-beat fades | None, or too slow to notice | Nobody should notice it |
 
 **A named song:** use what you know about its sections, tempo and mood, or look up its style and energy. One loop per section works better than one for the whole song. Say which parts are from knowledge and which are assumed.
 
 ## A set of loops
 
 - **Range**: for example 1 low, 2 mid, 1 high. A night needs more calm and middle loops than peaks.
+- **Different forms**: give neighbours different skeletons from [artistry.md](artistry.md), and check with `scripts/tally.mjs`.
 - **Relatives, not copies**: share colours and positions, but give each loop its own idea, lead, relationship and pulse shape. Compare the scores next to each other: if two match with the colours removed, redo one.
 - **Neighbours differ**: loops likely to follow each other should change at least two of colour, lead, picture and pulse.
-- **Easy to join**: start loops on a clear picture at a moderate level, so changing to one at any phrase looks meant.
+- **Easy to join**: start loops on a clear picture at a moderate level, so changing to one at any phrase looks meant. The exception is a drop loop: it starts on the hit, because the user presses it on the drop. Its dark blink then comes in the last beats, before it repeats.
 - **Save something for the night**: one effect that appears in a single loop only, for midnight or the last song. Say so in its `about`.
 - **Names tell the operator when to use it**, not only what it looks like.

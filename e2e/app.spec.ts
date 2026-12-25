@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { execFileSync, spawn } from 'node:child_process'
-import { cpSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BAR, CALIBRATION, CLUB, festivalFiles, positionId, showFiles, tourFiles, writeFiles } from '../testkit/show.ts'
 
@@ -57,7 +57,7 @@ test('open, agent change, edit, export and open again', async ({ page }, info) =
   await page.getByRole('link', { name: 'Venue', exact: true }).click()
   await expect(page.getByText('DMX 37-48').first()).toBeVisible()
   await page.getByLabel('Where it stands').first().fill('Behind the booth')
-  await page.getByRole('button', { name: 'Save notes' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved. Changed notes')).toBeVisible()
   await shot('venue')
   await page.getByRole('link', { name: 'Autoloops' }).click()
@@ -158,7 +158,7 @@ test('timeline: drag, resize, levels, library, keyboard, undo', async ({ page },
 
   await page.getByRole('button', { name: 'Zoom in' }).click()
   expect(await beatPx(page)).toBeGreaterThan(px * 1.4)
-  await page.getByRole('button', { name: 'Play' }).click()
+  await page.getByRole('button', { name: 'Play', exact: true }).click()
   await page.waitForTimeout(600)
   await page.getByRole('button', { name: 'Stop' }).click()
   await expect(page.locator('.clock b')).not.toHaveText('1.1')
@@ -217,6 +217,59 @@ test('drag loops onto another pad, and onto another bank', async ({ page }, info
   expect(ssd('validate')).not.toContain('Error')
 })
 
+test('drag static looks around their bank and onto another one, and switch with one in a full bank', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 1100 }) // the whole bank, as scrolling with the mouse down would pick up another pad
+  await page.goto('/')
+  await openCopy(page, info, 'Sort')
+  const dir = info.outputPath('Sort.ssproj/ss-designer/project'), ssd = ssdIn(info.outputPath('Sort.ssproj'))
+  const slots = () => { try { return Object.fromEntries(readdirSync(join(dir, 'static-looks')).map((f) => { const l = JSON.parse(readFileSync(join(dir, 'static-looks', f), 'utf8')); return [l.id, l.slot] })) as Record<string, number> } catch { return {} as Record<string, number> } } // read while it was being saved: the poll looks again
+  const banks = () => JSON.parse(readFileSync(join(dir, 'banks.json'), 'utf8')).banks as { loops: string[]; name: string }[]
+  const look = (id: string) => page.locator(`[data-look="${id}"]`), tab = (name: string) => page.getByRole('button', { name, exact: true })
+  await page.getByRole('link', { name: 'Static looks' }).click()
+  // The screen takes no input until a save is shown.
+  const pad = (n: number, name: string) => expect(page.locator('.pads > *').nth(n - 1)).toContainText(name)
+  // Onto a used pad: those in between move up. Onto a free one: nothing else moves.
+  await look('look-002').dragTo(look('look-004'))
+  await expect.poll(() => { const s = slots(); return [s['look-002'], s['look-003'], s['look-004'], s['look-005']] }).toEqual([4, 2, 3, 5])
+  await pad(4, 'Strobe 20%')
+  await look('look-005').dragTo(page.getByRole('button', { name: 'New look in slot 8', exact: true }))
+  await expect.poll(() => slots()['look-005']).toBe(8)
+  await pad(8, 'MH -')
+  await look('look-005').dragTo(tab('Bank 2'))
+  await expect.poll(() => slots()['look-005']).toBe(33)
+  await expect(look('look-005')).toHaveCount(0)
+  // Fill bank 2, then move one there: it asks for the pad.
+  const f = info.outputPath('fill.json'), one = JSON.parse(readFileSync(join(dir, 'static-looks/look-010.json'), 'utf8'))
+  writeFileSync(f, JSON.stringify({ staticLooks: Array.from({ length: 31 }, (_, i) => ({ ...one, id: `fill-${i + 34}`, name: `Fill ${i + 34}`, slot: i + 34 })) }))
+  ssd('begin', 'fill bank 2'); ssd('apply', f)
+  await page.getByRole('button', { name: 'Load the new version' }).click()
+  await expect(page.locator('.bank-tab').nth(1)).toContainText('32/32')
+  await look('look-010').dragTo(tab('Bank 2'))
+  const dialog = page.getByRole('dialog', { name: 'Bank 2 is full' })
+  await expect(dialog.locator('.slot')).toHaveCount(32)
+  await page.screenshot({ path: info.outputPath('switch-look.png') })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  expect(slots()['look-010']).toBe(10)
+  await page.getByRole('button', { name: 'Actions for Strobe 50%' }).click()
+  await page.getByRole('button', { name: 'Switch with a look in Bank 2' }).click()
+  await dialog.getByRole('button', { name: 'Switch with Fill 40, pad 40' }).click()
+  await expect.poll(() => [slots()['look-010'], slots()['fill-40']]).toEqual([40, 10])
+  // The same for loops: both keep the other's exact place, and one Undo takes it back.
+  await page.getByRole('link', { name: 'Autoloops' }).click()
+  const start = banks(), mine = start[0]!.loops[2]!, other = start[1]!.loops[4]!
+  expect(start[1]!.loops).toHaveLength(32)
+  await page.locator(`[data-loop="${mine}"]`).dragTo(tab(start[1]!.name))
+  const loops = page.getByRole('dialog', { name: `${start[1]!.name} is full` })
+  await expect(loops).toContainText(`goes to pad 3 of ${start[0]!.name}`)
+  await page.screenshot({ path: info.outputPath('switch-loop.png') })
+  await loops.getByRole('button', { name: /pad 5$/ }).click()
+  await expect.poll(() => [banks()[0]!.loops[2], banks()[1]!.loops[4]]).toEqual([other, mine])
+  expect(banks().map((b) => b.loops.length)).toEqual(start.map((b) => b.loops.length))
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(banks).toEqual(start)
+  expect(ssd('validate')).not.toContain('Error')
+})
+
 test('close everything, restart the server, and the project is still there with its changes', async ({ browser }, info) => {
   const data = info.outputPath('data'), port = 4210
   const start = async () => {
@@ -269,7 +322,7 @@ test('positions and cues: create, edit, describe, replace and delete', async ({ 
   await page.screenshot({ path: info.outputPath('positions.png') })
   await page.getByRole('button', { name: 'New position', exact: true }).click()
   await page.getByLabel('Name', { exact: true }).fill('Balcony')
-  await page.getByLabel('Description').fill('Over the crowd')
+  await page.getByLabel('Notes').fill('Over the crowd')
   const head = page.getByRole('button', { name: /^Head 1/ }), before = await head.getAttribute('aria-label')
   await drag(page, head, 40, 30)
   expect(await head.getAttribute('aria-label')).not.toBe(before)
@@ -284,7 +337,7 @@ test('positions and cues: create, edit, describe, replace and delete', async ({ 
   await expect(page.getByRole('button', { name: 'New cue' })).toBeVisible()
   await expect(page.locator('.tiles')).toHaveCount(0)
   await page.getByRole('button', { name: /Gobo Star/ }).click()
-  await page.getByLabel('Description').fill('Stars on the ceiling')
+  await page.getByLabel('Notes').fill('Stars on the ceiling')
   await page.getByLabel('MNP 120W ×2 Gobo', { exact: true }).fill('90')
   await page.getByLabel('Add to MNP 120W ×2').selectOption('Prism')
   await page.screenshot({ path: info.outputPath('cue.png') })
@@ -302,6 +355,270 @@ test('positions and cues: create, edit, describe, replace and delete', async ({ 
   expect(ssd('validate')).toContain('0 errors')
   expect(ssd('describe')).toContain('Over the crowd')
   expect(ssd('export')).toContain('The previous version is in'); expect(ssd('status')).toContain('up to date')
+})
+
+test('timeline: a clicked position or cue opens the panel of its own screen, beside unsaved work on the loop', async ({ page }, info) => {
+  await page.goto('/')
+  await openCopy(page, info, 'Details')
+  await openCalibration(page, info, ssdIn(info.outputPath('Details.ssproj')))
+  const lane = (l: string) => page.locator(`[data-lane="main:${l}"]`), panel = page.locator('.details .panel'), saveLoop = page.getByRole('button', { name: 'Save', exact: true })
+  const venue = () => project(info, 'Details', 'venue.json')
+  const lose = page.getByRole('dialog', { name: 'Lose your unsaved edits?' })
+
+  // Unsaved work on the loop stays while a cue is saved.
+  await lane('strobe').locator('button').first().click()
+  await expect(panel).toHaveCount(0)
+  await page.keyboard.press('Backspace')
+  await expect(page.getByText('Not saved')).toBeVisible()
+  const cue = lane('cues').locator('button').first(), position = lane('positions').locator('button').first()
+  await cue.click()
+  await expect(panel.getByRole('heading', { name: 'Attribute cue' })).toBeVisible()
+  const cueName = await panel.getByLabel('Name', { exact: true }).inputValue()
+  await expect(panel.getByRole('button', { name: 'Save cue' })).toBeDisabled()
+  await panel.getByLabel('Notes').fill('Seen from the loop')
+  await page.screenshot({ path: info.outputPath('cue-details.png') })
+
+  // Another event asks first; cancelling keeps the text.
+  await position.click()
+  await expect(lose).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(panel.getByLabel('Notes')).toHaveValue('Seen from the loop')
+  await panel.getByRole('button', { name: 'Save cue' }).click()
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible()
+  const saved = venue().attributeCues.find((c: { name: string }) => c.name === cueName)
+  expect(project(info, 'Details', 'notes.json').attributeCues[saved.id]).toBe('Seen from the loop')
+  await expect(page.getByText('Not saved')).toBeVisible()
+
+  // The loop is still guarded after the panel was saved, and arrow keys on a head move the head, not the event.
+  await page.getByRole('link', { name: 'Static looks' }).click()
+  await expect(page.getByRole('dialog', { name: 'Leave without saving?' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await position.click()
+  await expect(panel.getByRole('heading', { name: 'Position', exact: true })).toBeVisible()
+  const at = await position.getAttribute('aria-label'), head = panel.getByRole('button', { name: /^Head 1/ }), aim = await head.getAttribute('aria-label')
+  await head.press('ArrowRight')
+  expect(await head.getAttribute('aria-label')).not.toBe(aim)
+  expect(await position.getAttribute('aria-label')).toBe(at)
+  await page.screenshot({ path: info.outputPath('position-details.png') })
+  await panel.getByRole('button', { name: 'Save position' }).click()
+  await expect(panel.getByRole('button', { name: 'Save position' })).toBeDisabled()
+
+  // A copy takes the place of the original in this event only.
+  await cue.click()
+  await panel.getByRole('button', { name: 'Duplicate cue' }).click()
+  await expect(panel.getByLabel('Name', { exact: true })).toHaveValue(`${cueName} copy`)
+  const copy = venue().attributeCues.find((c: { name: string }) => c.name === `${cueName} copy`)
+  expect((await loopJson(page)).main.cues[0].cue).toBe(copy.id)
+
+  // Deleting it takes it out of the loop on the screen and out of what undo and redo bring back.
+  await panel.getByRole('button', { name: 'Delete cue' }).click()
+  await page.getByLabel('Replace with').selectOption({ label: cueName })
+  await page.getByRole('button', { name: 'Replace and delete' }).click()
+  await expect(panel).toHaveCount(0)
+  expect((await loopJson(page)).main.cues[0].cue).toBe(saved.id)
+  await page.getByRole('button', { name: 'Undo', exact: true }).first().click()
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  expect((await loopJson(page)).main.cues[0].cue).toBe(saved.id)
+  await saveLoop.click()
+  await expect(page.getByText('Not saved')).toBeHidden()
+  expect(ssdIn(info.outputPath('Details.ssproj'))('validate')).toContain('0 errors')
+})
+
+test('timeline: positions and cues have a code that is the same everywhere, keep their size at every zoom, and a click tells what they are', async ({ page }, info) => {
+  await page.goto('/')
+  await openCopy(page, info, 'End')
+  const ssd = ssdIn(info.outputPath('End.ssproj')), project = info.outputPath('End.ssproj/ss-designer/project'), loop = JSON.parse(readFileSync(join(project, 'autoloops/loop-001.json'), 'utf8')), f = info.outputPath('end.json')
+  const position = loop.main.positions[0].position, cues = [...new Set((loop.main.cues as { cue: string }[]).map((c) => c.cue))], beats = [0, 16, 58, 61, 63.75]
+  loop.main.positions = beats.map((beat) => ({ beat, position })); loop.main.cues = [0, ...beats].map((beat, i) => ({ beat, cue: cues[i ? 0 : 1] }))
+  writeFileSync(f, JSON.stringify({ autoloops: [loop] })); ssd('begin', 'events at the end'); ssd('apply', f)
+  await page.getByRole('button', { name: 'Load the new version' }).click()
+  await page.locator('[data-loop="loop-001"] .loop').click()
+  // What an agent reads is what the timeline shows.
+  const told = ssd('describe'), codeOf = (id: string) => new RegExp(`${id}  (\\w{3})  `).exec(told)![1]!
+  expect(JSON.parse(ssd('show', codeOf(position).toLowerCase())).id).toBe(position)
+  for (const zoomed of [false, true]) {
+    if (zoomed) { await page.locator('.timeline').hover(); await page.keyboard.down('Control'); await page.mouse.wheel(0, -100); await page.keyboard.up('Control'); await expect.poll(() => beatPx(page)).toBeGreaterThan(20) }
+    for (const kind of ['positions', 'cues']) {
+      const lane = page.locator(`[data-lane="main:${kind}"]`), used = kind === 'cues' ? [cues[1]!, ...beats.map(() => cues[0]!)] : beats.map(() => position)
+      await expect(lane.locator('.flag span')).toHaveText(used.map(codeOf))
+      const { over, sizes, covered } = await lane.evaluate((el) => {
+        const box = el.getBoundingClientRect(), all = [...el.querySelectorAll('.flag')].map((x) => x.getBoundingClientRect())
+        return { over: all.filter((r) => r.right > box.right + 1 || r.left < box.left - 1 || r.bottom > box.bottom).length, sizes: all.map((r) => `${Math.round(r.width)}x${Math.round(r.height)}`), covered: all.filter((a, i) => all.some((b, j) => j > i && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)).length }
+      })
+      expect([over, covered, sizes]).toEqual([0, 0, used.map(() => '32x26')])
+    }
+    await page.locator('.timeline').screenshot({ path: info.outputPath(`boxes-${zoomed}.png`) })
+  }
+  // Two on one beat stand above each other, so each can be clicked.
+  const names = JSON.parse(readFileSync(join(project, 'venue.json'), 'utf8')), inspector = page.getByLabel('Selected event')
+  const nameOf = (id: string) => [...names.positions, ...names.attributeCues].find((x: { id: string }) => x.id === id).name as string
+  const flags = (kind: string) => page.locator(`[data-lane="main:${kind}"] .flag`)
+  await flags('cues').nth(0).click()
+  await expect(inspector).toContainText(codeOf(cues[1]!)); await expect(inspector.locator('p b')).toHaveText(nameOf(cues[1]!))
+  await flags('cues').nth(1).click()
+  await expect(inspector).toContainText(codeOf(cues[0]!)); await expect(inspector.locator('p b')).toHaveText(nameOf(cues[0]!))
+  await flags('positions').nth(1).click()
+  await expect(inspector).toContainText(codeOf(position)); await expect(inspector.locator('p b')).toHaveText(nameOf(position))
+  await page.screenshot({ path: info.outputPath('clicked.png') })
+})
+
+test('timeline: positions and cues that are only for hidden lights are hidden with them', async ({ page }, info) => {
+  await page.goto('/')
+  await openCopy(page, info, 'Quiet')
+  await openCalibration(page, info, ssdIn(info.outputPath('Quiet.ssproj')))
+  const flags = (l: string) => page.locator(`[data-lane="main:${l}"] button`), heads = page.getByRole('checkbox', { name: /^Show MNP 120W/ }), before = await loopJson(page)
+  await page.getByRole('button', { name: 'Lights to show' }).click()
+  await expect(heads).toHaveCount(2)
+  await heads.first().uncheck() // the other head still uses them
+  await expect(flags('positions')).toHaveCount(2); await expect(flags('cues')).toHaveCount(1)
+  await flags('cues').first().click()
+  await page.getByRole('button', { name: 'Lights to show' }).click(); await heads.last().uncheck()
+  await expect(flags('positions')).toHaveCount(0); await expect(flags('cues')).toHaveCount(0)
+  await expect(page.locator('.details')).toHaveCount(0) // no longer selected, so no key can change it unseen
+  await expect(page.getByText('What they have in this loop still plays.')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('quiet.png') })
+  expect(await loopJson(page)).toEqual(before)
+  await page.getByRole('button', { name: 'Add Up at the playhead' }).click()
+  await expect(page.getByText('only for lights that are hidden now')).toBeVisible()
+  await page.keyboard.press('Meta+a'); await page.keyboard.press('Backspace')
+  const left = (await loopJson(page)).main
+  expect([left.positions, left.cues, left.colour]).toEqual([before.main.positions, before.main.cues, undefined])
+  await page.getByRole('button', { name: 'Show everything' }).click()
+  await expect(flags('positions')).toHaveCount(2); await expect(flags('cues')).toHaveCount(1)
+})
+
+test('timeline: the library counts and finds what the loop uses, and the filter hides kinds of events', async ({ page }, info) => {
+  await page.goto('/')
+  await openCopy(page, info, 'Find')
+  await page.locator('[data-loop="loop-001"] .loop').click()
+  const before = await loopJson(page), library = page.locator('.library'), lit = page.locator('.timeline .lit'), kind = (n: string) => page.getByRole('toolbar', { name: 'What the timeline shows' }).getByRole('button', { name: n, exact: true })
+  const venue = project(info, 'Find', 'venue.json'), id = before.main.positions[0].position, name = venue.positions.find((p: { id: string }) => p.id === id).name
+  const times = before.main.positions.filter((p: { position: string }) => p.position === id).length
+  // Every position has its number, and unused ones have none.
+  await expect(library.locator('.uses-here')).toHaveCount(new Set(before.main.positions.map((p: { position: string }) => p.position)).size)
+  const chip = library.getByRole('button', { name, exact: true })
+  await expect(chip).toHaveAttribute('aria-description', `${times} in this loop`)
+  await chip.click()
+  await expect(chip).toHaveAttribute('aria-pressed', 'true'); await expect(lit).toHaveCount(times)
+  await expect(page.getByText(`Found in ${times} place`)).toBeVisible()
+  await page.screenshot({ path: info.outputPath('find.png') })
+  await chip.click(); await expect(lit).toHaveCount(0)
+  // Movements and colours too, on every track.
+  const all = [before.main, ...before.tracks], count = (list: object[], f: (e: never) => boolean) => list.filter(f as never).length
+  await library.getByRole('button', { name: 'Movement', exact: true }).click()
+  const shape = before.main.movements[0].shape as string, moves = count(all.flatMap((t) => t.movements ?? []), (e: { shape: string }) => e.shape === shape)
+  await library.locator('.chip-row').filter({ hasText: new RegExp(`^${shape.replaceAll('-', ' ')}\\d`, 'i') }).locator('.chip').click(); await expect(lit).toHaveCount(moves)
+  await library.getByRole('button', { name: 'Colour', exact: true }).click()
+  const colours = all.flatMap((t) => t.colour ?? []), blue = count(colours, (e: { start: string; end: string }) => e.start === '#0000FF' || e.end === '#0000FF')
+  expect(blue).toBeGreaterThan(0)
+  await library.getByRole('button', { name: 'Colour Blue', exact: true }).click(); await expect(lit).toHaveCount(blue)
+  await page.screenshot({ path: info.outputPath('find-colour.png') })
+  await page.keyboard.press('Escape'); await expect(lit).toHaveCount(0)
+  // Hidden kinds leave the timeline, not the loop, and no key reaches them.
+  await kind('Positions').click(); await kind('Movement').click()
+  await expect(page.locator('[data-lane$=":positions"], [data-lane$=":movements"]')).toHaveCount(0)
+  expect(await loopJson(page)).toEqual(before)
+  await page.keyboard.press('Meta+a'); await page.keyboard.press('Backspace')
+  const left = (await loopJson(page)).main
+  expect([left.positions, left.movements, left.colour]).toEqual([before.main.positions, before.main.movements, undefined])
+  await page.keyboard.press('Meta+z'); expect(await loopJson(page)).toEqual(before)
+  await library.getByRole('button', { name: 'Positions', exact: true }).click(); await chip.click()
+  await expect(page.getByText('hidden by the filter')).toBeVisible()
+  await page.getByRole('button', { name: 'Lights to show' }).click()
+  await page.screenshot({ path: info.outputPath('filter.png') })
+  await page.keyboard.press('Escape'); await page.reload()
+  await expect(kind('Positions')).toHaveAttribute('aria-pressed', 'false') // remembered
+  await kind('Attribute cues').click({ modifiers: ['Alt'] })
+  await expect(page.locator('[data-lane]')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Show everything' }).click()
+  await expect(page.locator('[data-lane="main:positions"]')).toBeVisible()
+  // Adding is still one press.
+  await library.getByRole('button', { name: 'Add Up at the playhead' }).click()
+  expect((await loopJson(page)).main.positions).toHaveLength(before.main.positions.length + 1)
+})
+
+test('timeline: a position, cue and movement get a colour by its meaning, and agents read it', async ({ page }, info) => {
+  await page.goto('/')
+  const ssd = ssdIn(await openCopy(page, info, 'Tones'))
+  await page.locator('[data-loop="loop-001"] .loop').click()
+  const event = (kind: string) => page.locator(`[data-lane="main:${kind}"] button`).first(), toneOf = (kind: string) => event(kind).evaluate((e) => getComputedStyle(e).getPropertyValue('--tone'))
+  const notes = () => project(info, 'Tones', 'notes.json').eventColours ?? {}
+  await event('positions').click()
+  await page.locator('.details').getByRole('button', { name: 'Pink: People' }).click()
+  await page.getByRole('button', { name: 'Save position' }).click()
+  await expect.poll(() => toneOf('positions')).toBe('#FF7AC6')
+  await event('cues').click()
+  await page.locator('.details').getByRole('button', { name: 'Red: Peak' }).click()
+  await page.getByRole('button', { name: 'Save cue' }).click()
+  await expect.poll(() => toneOf('cues')).toBe('#FF4D4D')
+  await event('movements').click()
+  await page.getByLabel('Selected event').getByRole('button', { name: 'Green: Groove' }).click()
+  await expect.poll(() => toneOf('movements')).toBe('#4CD97B')
+  expect(Object.values(notes()).sort()).toEqual(['#4CD97B', '#FF4D4D', '#FF7AC6'])
+  expect(ssd('describe')).toContain('{timeline #FF7AC6 People}')
+  await page.screenshot({ path: info.outputPath('tones.png') })
+})
+
+test('name and notes of a loop and a look can be changed together, from the pad and in the editor', async ({ page }, info) => {
+  await page.goto('/')
+  const ssd = ssdIn(await openCopy(page, info, 'Titles')), box = page.getByRole('dialog', { name: /^Name and notes/ })
+  await page.getByRole('button', { name: 'Actions for Dynamic Autoloop 1', exact: true }).click()
+  await page.getByRole('button', { name: 'Name and notes', exact: true }).click()
+  await expect(box.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await box.getByLabel('Name', { exact: true }).fill('Opening'); await box.getByLabel('Notes').fill('Doors open')
+  await page.screenshot({ path: info.outputPath('about.png') })
+  await box.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('button', { name: 'Actions for Opening' })).toBeVisible()
+  expect(ssd('list', 'Opening')).toContain('- Doors open')
+  // In the editor it is part of the unsaved work, also while an event is selected.
+  await page.getByRole('button', { name: /^Opening / }).click()
+  await page.locator('[data-lane="main:colour"] button').first().click()
+  await page.getByRole('button', { name: 'Edit name and notes' }).click()
+  await box.getByLabel('Name', { exact: true }).fill('Doors'); await box.getByLabel('Notes').fill('Until nine'); await box.getByRole('button', { name: 'Use it' }).click()
+  await expect(page.getByText('Not saved')).toBeVisible()
+  await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.getByText('Not saved')).toBeHidden()
+  expect(ssd('list', 'Doors')).toContain('- Until nine')
+  await page.getByRole('link', { name: 'Static looks' }).click()
+  await page.getByRole('button', { name: 'Actions for Strobe 20%' }).click()
+  await page.getByRole('button', { name: 'Name and notes', exact: true }).click()
+  await box.getByLabel('Name', { exact: true }).fill('Flash'); await box.getByLabel('Notes').fill('Only for the drop'); await box.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('button', { name: 'Actions for Flash' })).toBeVisible()
+  expect(ssd('list', 'Flash')).toContain('- Only for the drop')
+})
+
+test('notes on a loop and a look are written in the app and by an agent, and each reads the other', async ({ page }, info) => {
+  await page.goto('/')
+  const ssd = ssdIn(await openCopy(page, info, 'Noted'))
+  await openCalibration(page, info, ssd)
+  const about = page.getByRole('region', { name: 'About this loop' }), note = about.getByLabel('Notes')
+  await note.fill('Test pattern for the crew')
+  await page.screenshot({ path: info.outputPath('loop-note.png') })
+  // The note is about the loop, so it makes room for an event that is selected.
+  await page.locator('[data-lane="main:strobe"] button').first().click()
+  await expect(about).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(note).toHaveValue('Test pattern for the crew')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Not saved')).toBeHidden()
+  expect(ssd('list', 'Calibration')).toContain('- Test pattern for the crew')
+  expect(ssd('sheet', 'calibration')).toContain('Note: Test pattern for the crew')
+  // An agent corrects it.
+  const f = info.outputPath('n.json'); writeFileSync(f, JSON.stringify({ notesOn: { calibration: 'Slow check of every light' } })); ssd('begin', 'note'); ssd('apply', f)
+  await page.getByRole('button', { name: 'Load the new version' }).click()
+  await expect(note).toHaveValue('Slow check of every light')
+  // Emptied here, it is gone, not kept.
+  await note.fill('')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Not saved')).toBeHidden()
+  expect(ssd('show', 'calibration')).not.toContain('"note"')
+
+  await page.getByRole('link', { name: 'Static looks' }).click()
+  await page.locator('.slot:not(.free, .beyond) > .plain').first().click()
+  await page.getByRole('textbox', { name: /^Notes/ }).fill('Warm light for speeches')
+  await page.screenshot({ path: info.outputPath('look-note.png') })
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Static looks' })).toBeVisible()
+  expect(ssd('list')).toContain('- Warm light for speeches')
 })
 
 test('loop length: create a long loop, extend by repeating, shorten', async ({ page }, info) => {
@@ -339,17 +656,17 @@ test('palette: add a colour without losing unsaved work, recolour a block; fixtu
   await page.getByRole('link', { name: 'Venue', exact: true }).click()
   await page.getByRole('button', { name: /^MNP 500W: DMX 3/ }).click()
   await page.getByLabel('Kind of light').selectOption('wash')
-  await page.getByRole('button', { name: 'Save notes' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved. Changed notes')).toBeVisible()
   expect(project(info, 'Palette', 'notes.json').fixtures['fx-51'].type).toBe('wash')
   await page.getByRole('link', { name: 'Autoloops' }).click()
   await page.locator('[data-loop] .loop').first().click()
   await page.locator('[data-lane="main:colour"] button').first().click()
   for (const [tab, link, title] of [['Cues', 'Create or edit cues', '/cues'], ['Positions', 'Create or edit positions', '/positions']] as const) {
-    await page.getByRole('button', { name: tab, exact: true }).click()
+    await page.getByRole('region', { name: 'Library' }).getByRole('button', { name: tab, exact: true }).click()
     expect(await page.getByRole('link', { name: link }).getAttribute('href')).toMatch(new RegExp(`${title}$`))
   }
-  await page.getByRole('button', { name: 'Colour', exact: true }).click()
+  await page.getByRole('region', { name: 'Library' }).getByRole('button', { name: 'Colour', exact: true }).click()
   await page.getByRole('button', { name: 'Colour Rose' }).click()
   await expect(page.getByText('Not saved')).toBeVisible()
   await page.getByLabel('New colour', { exact: true }).fill('#123456')
@@ -378,7 +695,7 @@ test('venue: drag fixtures into an order that every screen follows', async ({ pa
   const moved = [before.at(-1)!, ...before.slice(0, -1)]
   await expect.poll(names).toEqual(moved)
   await expect.poll(() => project(info, 'Order', 'notes.json').fixtureOrder[0]).toBe('fx-83')
-  await expect(page.getByRole('button', { name: 'Save notes' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: /^MNP Smoke, DMX 1/ }).click()
   await expect(page.getByLabel('Notes on this light')).toHaveValue('typed, not saved')
   await page.screenshot({ path: info.outputPath('order.png') })
@@ -386,8 +703,8 @@ test('venue: drag fixtures into an order that every screen follows', async ({ pa
   const last = [moved[0]!, moved[2]!, moved[1]!, ...moved.slice(3)]
   await expect.poll(names).toEqual(last)
   await expect.poll(() => project(info, 'Order', 'notes.json').fixtureOrder[2]).toBe('fx-27')
-  await page.getByRole('button', { name: 'Save notes' }).click()
-  await expect(page.getByRole('button', { name: 'Save notes' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   await page.reload()
   await expect.poll(names).toEqual(last)
   await page.getByRole('link', { name: 'Autoloops' }).click()
@@ -422,7 +739,7 @@ test('moving heads: mounting and live direction are used on every screen', async
   await page.getByText('The picture points the wrong way?').click()
   await page.getByLabel('Compare with a position you know').selectOption({ label: 'Up' })
   await page.screenshot({ path: info.outputPath('aim-venue.png') })
-  await page.getByRole('button', { name: 'Save notes' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved. Changed notes')).toBeVisible()
   expect(JSON.stringify(project(info, 'Mount', 'venue.json').positions)).toBe(saved)
   const mounts = (where: string) => page.locator(`${where} svg[data-mount]`).evaluateAll((l) => l.map((x) => (x as SVGElement).dataset.mount))
@@ -575,7 +892,7 @@ test('open a project in place, save over it, and settle a change made in SoundSw
   await expect(incoming).toContainText('Deleted autoloop "Second (my version)"')
   await incoming.getByRole('button', { name: 'Import the changes' }).click()
   await expect(page.getByText('Imported the changes made in SoundSwitch.')).toBeVisible({ timeout: 15_000 })
-  expect(ssd('list')).not.toContain('First')
+  await expect(() => expect(ssd('list')).not.toContain('First')).toPass({ timeout: 10_000 }) // the message may be the one from before, with the files still being replaced
   await page.getByRole('link', { name: 'All projects' }).click()
   await expect(page.locator('.project', { hasText: project })).toBeVisible()
   const card = page.locator('.project', { hasText: project })
@@ -590,6 +907,34 @@ test('open a project in place, save over it, and settle a change made in SoundSw
   await expect(card).toHaveCount(0)
   expect(readdirSync(project)).not.toContain('ss-designer')
   expect(readdirSync(project)).toContain('SoundSwitchVenues.bin')
+})
+
+test('export as a copy makes another project and leaves this one waiting for its export', async ({ page }, info) => {
+  await page.goto('/')
+  const original = await openCopy(page, info, 'Source'), ssd = ssdIn(original), f = info.outputPath('r.json')
+  writeFileSync(f, JSON.stringify({ rename: { 'loop-001': 'Only here' } })); ssd('begin', 'rename'); ssd('apply', f)
+  await page.getByRole('button', { name: 'Load the new version' }).click()
+  await page.getByRole('link', { name: 'Export to SoundSwitch' }).click()
+  const files = () => readdirSync(original, { recursive: true, encoding: 'utf8' }).filter((n) => !n.startsWith('ss-designer') && statSync(join(original, n)).isFile()).sort().map((n) => [n, readFileSync(join(original, n)).toString('base64')]), before = files()
+  await page.getByRole('button', { name: 'Export as a copy' }).click()
+  const box = page.getByRole('dialog', { name: 'Export as a copy' }), name = box.getByLabel('Name of the copy')
+  await expect(name).toHaveValue('Source copy')
+  await name.fill('Source')
+  await box.getByRole('button', { name: 'Create copy' }).click()
+  await expect(box.getByRole('alert')).toContainText('already exists')
+  await name.fill('Friday')
+  await page.screenshot({ path: info.outputPath('copy-dialog.png') })
+  await name.press('Enter')
+  await expect(page.getByText(/Exported a copy to .*Friday\.ssproj/)).toBeVisible({ timeout: 15_000 })
+  await page.screenshot({ path: info.outputPath('copy-done.png') })
+  await expect(page.locator('.sync')).toHaveText('Ready to export')
+  expect(ssd('status')).toContain('have not been exported')
+  expect(files()).toEqual(before)
+  expect(readdirSync(info.outputPath('Friday.ssproj'))).not.toContain('ss-designer')
+  // The original can still be exported as usual.
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await expect(page.getByText('The previous version is in')).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.sync')).toHaveText('In sync')
 })
 
 test('found projects say what they are, and a copy leaves the original alone', async ({ page }, info) => {
@@ -618,8 +963,8 @@ test('found projects say what they are, and a copy leaves the original alone', a
   await expect(page.getByLabel('Brand', { exact: true })).toHaveValue('MingJie')
   await expect(page.getByLabel('Notes on this model')).toHaveValue('Gobo: 86 star')
   await expect(page.getByLabel('Notes on this light')).toHaveValue('')
-  await page.getByRole('button', { name: 'Save notes' }).click()
-  await expect(page.getByRole('button', { name: 'Save notes' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
   const out = execFileSync('./ssd', ['describe'], { cwd: join(folder, 'Club trial.ssproj/ss-designer'), encoding: 'utf8' })
   expect(out).toMatch(/\(MingJie\)  fx-31, fx-34\n      notes: Gobo: 86 star/)
   expect(out.match(/notes on this one: Lamp is weak/g)).toHaveLength(1)
@@ -685,9 +1030,9 @@ test('every question is the same dialog in the centre of the screen, and message
     expect([Math.abs(b.x + b.width / 2 - v.width / 2), Math.abs(b.y + b.height / 2 - v.height / 2)].every((d) => d <= 1), name).toBe(true)
     await page.screenshot({ path: info.outputPath(`dialog-${name.toLowerCase().replace(/[^a-z]+/g, '-')}.png`) })
   }
-  await first.getByRole('button', { name: /^Actions for/ }).click(); await page.getByRole('button', { name: 'Rename', exact: true }).click()
-  await centred('Rename loop')
-  await expect(page.getByLabel('New name')).toBeFocused()
+  await first.getByRole('button', { name: /^Actions for/ }).click(); await page.getByRole('button', { name: 'Name and notes', exact: true }).click()
+  await centred('Name and notes of this loop')
+  await expect(dialog.getByLabel('Name', { exact: true })).toBeFocused()
   await page.keyboard.type('Typed'); await page.keyboard.press('Enter')
   await expect(first).toContainText('Typed')
   await expect(dialog).toHaveCount(0)
@@ -751,7 +1096,7 @@ test('a manual link, DMX text and pictures of the map reach the agent', async ({
   await expect(map.getByRole('alert')).toContainText('not a PNG')
   await map.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('place-manual.png') })
-  await page.getByRole('button', { name: 'Save notes' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText(/^Saved\./)).toBeVisible()
   const out = ssdIn(join(folder, '..'))('describe'), names = readdirSync(join(folder, 'manuals'))
   expect(names).toHaveLength(2)
@@ -869,19 +1214,199 @@ test('several venues: each shows its own lights and looks, and groups have a tra
   expect(ssd('export')).toContain('The previous version is in'); expect(ssd('status')).toContain('up to date')
 })
 
-test('groups open to show the lights in them, and the lights on top choose which tracks to show', async ({ page }, info) => {
+test('white, amber and UV: sliders where a light has them, on the timeline, in looks and for agents', async ({ page }, info) => {
+  await page.goto('/')
+  const ssd = ssdIn(await openCopy(page, info, 'Leds'))
+  await page.locator('[data-loop="loop-001"] .loop').click()
+  const first = page.locator('[data-lane="main:colour"] button').first(), inspector = page.getByLabel('Selected event'), library = page.locator('.library')
+  await first.click()
+  // The panels have a white of their own. No light here has amber or UV, so there is nothing to set.
+  await expect(inspector.getByText('Inner White Intensity')).toHaveCount(2); await expect(inspector.getByText('UV', { exact: true })).toHaveCount(0)
+  await inspector.getByRole('spinbutton', { name: 'Start colour: White' }).fill('200'); await page.keyboard.press('Tab')
+  await expect(first.locator('.with')).toHaveText('W')
+  await page.screenshot({ path: info.outputPath('white.png') })
+  const now = async () => (await loopJson(page)).main.colour[0], rgb = (await now()).start
+  expect(await now()).toMatchObject({ start: rgb, startExtra: { white: 200 } })
+  // A colour from the library takes its place as a whole; the LED by itself is there too.
+  await library.getByRole('button', { name: 'Colour Red', exact: true }).click()
+  expect(await now()).toEqual({ from: 0, to: 16, start: '#FF0000', end: '#FF0000' })
+  await library.getByRole('button', { name: 'Colour White LED' }).click()
+  expect(await now()).toMatchObject({ start: '#000000', startExtra: { white: 255 }, endExtra: { white: 255 } })
+  await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.getByText('Not saved')).toBeHidden()
+  expect(JSON.parse(ssd('show', 'loop-001')).main.colour[0].endExtra).toEqual({ white: 255 })
+  expect(ssd('describe')).toContain('white with the colour (channel 11, "Inner White Intensity")'); expect(ssd('sheet', 'loop-001')).toContain('white 255')
+  await page.getByRole('link', { name: 'Static looks' }).click()
+  await page.locator('[data-look="look-002"] > button.plain').click()
+  await page.getByLabel('MNP 500W Colour').first().check()
+  await page.getByRole('spinbutton', { name: 'MNP 500W colour: White' }).first().fill('90'); await page.keyboard.press('Tab')
+  await page.screenshot({ path: info.outputPath('look.png') })
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => project(info, 'Leds', 'static-looks/look-002.json').fixtures.find((f: { fixture: string }) => f.fixture === 'fx-51').colourExtra).toEqual({ white: 90 })
+})
+
+test('timeline: only the last thing chosen is marked, whether in the timeline or in the library', async ({ page }, info) => {
+  await page.goto('/')
+  await openCopy(page, info, 'Marks')
+  await page.locator('[data-loop="loop-001"] .loop').click()
+  const flags = page.locator('[data-lane="main:positions"] button'), marked = page.locator('.timeline :is(.lit, .selected)'), chip = (code: string) => page.locator('.library .chip').filter({ hasText: code })
+  await expect(flags.nth(1)).toBeVisible()
+  const [a, b] = await flags.allTextContents() as [string, string], only = async (code: string, how: string) => { await expect(marked).toHaveCount(1); await expect(marked).toHaveText(code); await expect(marked).toHaveClass(new RegExp(how)) }
+  await flags.nth(0).click(); await only(a, 'selected'); await flags.nth(1).click(); await only(b, 'selected')
+  await chip(a).click(); await only(a, 'selected.*lit'); await expect(page.locator('.details')).toHaveCount(1)
+  await chip(b).click(); await only(b, 'lit')
+  await flags.nth(0).click(); await only(a, 'selected'); await expect(chip(b)).toHaveAttribute('aria-pressed', 'false')
+  // Opening one of the things that were found keeps the rest of them marked.
+  await chip(a).click(); await expect(marked).toHaveClass(/lit/); await flags.nth(0).click(); await only(a, 'selected.*lit')
+  // One that this loop does not use marks nothing.
+  await page.locator('.library .chip:not([aria-description])').first().click(); await expect(marked).toHaveCount(0)
+})
+
+test('timeline: a strobe shows its flashes, denser when faster and each one when zoomed in', async ({ page }, info) => {
+  await page.goto('/')
+  await openCopy(page, info, 'Flashes')
+  await page.locator('[data-loop="loop-001"] .loop').click()
+  const loop = await loopJson(page); loop.main.strobe = [{ from: 0, to: 8, start: 20, end: 20 }, { from: 8, to: 16, start: 100, end: 100 }, { from: 24, to: 40, start: 10, end: 90 }, { from: 48, to: 49, start: 60, end: 60 }]
+  await page.getByRole('button', { name: 'JSON' }).click(); await page.getByLabel('Loop JSON').fill(JSON.stringify(loop)); await page.getByRole('button', { name: 'Use this JSON' }).click()
+  const blocks = page.locator('[data-lane="main:strobe"] button'), dashes = async () => (await blocks.locator('.flashes path').evaluateAll((l) => l.map((p) => (p.getAttribute('d')!.match(/M/g) ?? []).length)))
+  await expect(blocks).toHaveCount(4)
+  const [slow, fast] = await dashes() as [number, number]
+  expect(fast / slow).toBeGreaterThan(4); expect(fast / slow).toBeLessThan(6)
+  await expect(blocks.first()).toHaveAttribute('title', /About 4 flashes a second.*\n.*Zoom in/); await expect(blocks.nth(2)).toHaveAttribute('title', /About 2 to 18 flashes/)
+  await page.screenshot({ path: info.outputPath('strobe-fit.png'), animations: 'disabled' })
+  for (let i = 0; i < 6; i++) await page.getByRole('button', { name: 'Zoom in' }).click()
+  // 8 beats at 124 BPM are 3.87 seconds: 20 flashes a second is 78 of them.
+  expect((await dashes())[1]).toBe(78); await expect(blocks.first()).not.toHaveAttribute('title', /Zoom in/)
+  await blocks.nth(2).scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath('strobe-zoom.png'), animations: 'disabled' })
+  await page.getByLabel('BPM').fill('62'); await expect.poll(async () => (await dashes())[1]).toBeGreaterThan(150)
+})
+
+test('library: a colour selects its blocks, to change, move or delete them as from the timeline', async ({ page }, info) => {
+  await page.goto('/')
+  await openCopy(page, info, 'Swap')
+  await page.locator('[data-loop="loop-001"] .loop').click()
+  type Fade = { from: number; to: number; start: string; end: string }
+  const library = page.locator('.library'), colour = (n: string) => library.getByRole('button', { name: `Colour ${n}`, exact: true }), chosen = page.locator('.timeline .selected'), main = async () => (await loopJson(page)).main.colour as Fade[]
+  const all = async () => { const l = await loopJson(page); return [...l.main.colour, ...l.tracks.flatMap((t: { colour?: Fade[] }) => t.colour ?? [])] as Fade[] }
+  const was = await all(), green = was.filter((b) => [b.start, b.end].includes('#00FF00')), swap = (list: Fade[], from: string, to: string) => list.map((b) => ({ ...b, start: b.start === from ? to : b.start, end: b.end === from ? to : b.end }))
+  expect(green.some((b) => b.start !== b.end)).toBe(true)
+  await library.getByRole('button', { name: 'Colour', exact: true }).click(); await colour('Green').click()
+  await expect(chosen).toHaveCount(green.length); await expect(page.getByLabel('Selected event')).toContainText(`${green.length} events`)
+  await expect(library.getByRole('button', { name: 'Swap' })).toHaveAttribute('aria-pressed', 'true'); await expect(library.getByRole('button', { name: 'Solid' })).toHaveAttribute('aria-pressed', 'false')
+  await page.screenshot({ path: info.outputPath('swap.png'), animations: 'disabled' })
+  // Another colour takes its place; the other end of a fade stays. Again, and after undo, it is still about the same blocks.
+  await colour('Magenta').click(); expect(await all()).toEqual(swap(was, '#00FF00', '#FF00FF')); await expect(chosen).toHaveCount(green.length)
+  await page.getByRole('button', { name: 'Undo', exact: true }).click(); expect(await all()).toEqual(was)
+  await colour('Rose').click(); expect(await all()).toEqual(swap(was, '#00FF00', '#FF0080'))
+  await page.waitForTimeout(1100) // a later choice is an undo step of its own
+  await library.getByRole('button', { name: 'Solid' }).click(); await colour('Azure').click()
+  expect((await all()).filter((b) => b.start === '#0080FF' && b.end === '#0080FF')).toHaveLength(green.length)
+  await page.getByRole('button', { name: 'Undo', exact: true }).click(); await page.getByRole('button', { name: 'Undo', exact: true }).click(); expect(await all()).toEqual(was)
+  // The same colour again lets go without changing anything.
+  await page.keyboard.press('Escape'); await expect(chosen).toHaveCount(0)
+  await colour('Green').click(); await expect(chosen).toHaveCount(green.length); await colour('Green').click(); await expect(chosen).toHaveCount(0); expect(await all()).toEqual(was)
+  // One place opens with all its fields. Only what is on the screen is selected.
+  await page.getByRole('button', { name: 'Lights to show' }).click(); await page.getByRole('button', { name: 'Hide all lights' }).click(); await page.keyboard.press('Escape')
+  const before = await main(), blue = before.filter((b) => [b.start, b.end].includes('#0000FF'))
+  expect(blue).toHaveLength(1)
+  await library.getByRole('button', { name: 'Colour', exact: true }).click() // the JSON view closed the library
+  await colour('Blue').click(); await expect(chosen).toHaveCount(1); await expect(page.getByLabel('Selected event').getByLabel('From beat')).toHaveValue(String(blue[0]!.from))
+  await page.keyboard.press('Delete'); expect(await main()).toEqual(before.filter((b) => b !== blue[0])); expect((await all()).length).toBe(was.length - 1)
+})
+
+test('random: fills the chosen bars with colours, intensity and strobes, as one step to undo', async ({ page }, info) => {
+  await page.goto('/')
+  await openCopy(page, info, 'Dice')
+  await page.locator('[data-loop="loop-001"] .loop').click()
+  const open = page.getByRole('button', { name: 'Random', exact: true }), box = page.getByRole('dialog', { name: 'Random' }), use = box.getByRole('button', { name: 'Put in the loop' }), before = await loopJson(page)
+  await open.click()
+  await box.getByLabel('From bar').fill('3'); await box.getByLabel('To bar').fill('6')
+  const every = box.getByRole('group', { name: 'A change every' }), colours = box.getByRole('group', { name: 'Colours to use' })
+  await every.getByRole('button', { name: '1/2 bar' }).click(); await every.getByRole('button', { name: '1 bar' }).click()
+  // Exactly the colours that were chosen.
+  for (const on of await colours.locator('[aria-pressed=true]').all().then((l) => l.reverse())) await on.click()
+  await expect(use).toBeDisabled()
+  await colours.getByRole('button', { name: 'Use Red', exact: true }).click(); await colours.getByRole('button', { name: 'Use Blue', exact: true }).click()
+  await colours.getByLabel('Another colour').fill('#123456'); await colours.getByRole('button', { name: 'Add' }).click()
+  await expect(box.getByRole('img', { name: 'Preview, 8 blocks' })).toBeVisible()
+  const look = () => box.locator('.roll').innerHTML(), was = await look()
+  await expect.poll(async () => { await box.getByRole('button', { name: 'Shuffle' }).click(); return await look() !== was }).toBe(true)
+  await box.getByRole('button', { name: 'Joined fades' }).click()
+  await page.screenshot({ path: info.outputPath('random-colour.png') })
+  await use.click(); await expect(box).toBeHidden()
+  type Fade = { from: number; to: number; start: string; end: string }
+  const after = await loopJson(page), made = (after.main.colour as Fade[]).filter((b) => b.from >= 8 && b.to <= 24)
+  expect(made).toHaveLength(8); expect(new Set(made.map((b) => b.start))).toEqual(new Set(['#FF0000', '#0000FF', '#123456']))
+  made.slice(1).forEach((b, i) => { expect(b.start).toBe(made[i]!.end); expect(b.from).toBe(made[i]!.to) })
+  expect(after.main.colour.at(-1)).toEqual(before.main.colour.at(-1)); expect(after.main.intensity).toEqual(before.main.intensity)
+  await page.screenshot({ path: info.outputPath('random-loop.png') })
+  await page.getByRole('button', { name: 'Undo', exact: true }).click(); expect(await loopJson(page)).toEqual(before)
+  await page.getByRole('button', { name: 'Redo', exact: true }).click()
+  // Intensity for one light, in the bars of what is selected: it gets an override range for them.
+  await page.locator('[data-lane="main:colour"] button').first().click()
+  await open.click(); await expect(box.getByLabel('From bar')).toHaveValue('1'); await expect(box.getByLabel('To bar')).toHaveValue('2')
+  await box.getByRole('button', { name: 'Intensity' }).click(); await box.getByLabel('Track').selectOption('fx-51')
+  await box.getByRole('spinbutton', { name: 'Lowest level' }).fill('10'); await box.getByRole('spinbutton', { name: 'Highest level' }).fill('70')
+  await expect(box.getByText('photosensitive')).toBeHidden()
+  await every.getByRole('button', { name: '1/16 bar' }).click(); await expect(box.getByText('photosensitive')).toBeVisible(); await every.getByRole('button', { name: '1/16 bar' }).click()
+  await page.screenshot({ path: info.outputPath('random-intensity.png') })
+  await use.click()
+  const own = (await loopJson(page)).tracks.find((t: { fixture: string }) => t.fixture === 'fx-51').intensity
+  expect(own.active.some((r: Fade) => r.from <= 0 && r.to >= 8)).toBe(true)
+  const levels = own.points.filter((p: { beat: number }) => p.beat < 8).map((p: { percent: number }) => p.percent)
+  expect(Math.min(...levels)).toBe(10); expect(Math.max(...levels)).toBeLessThanOrEqual(70)
+  await page.keyboard.press('Escape'); await open.click()
+  await box.getByRole('button', { name: 'Strobe' }).click(); await expect(box.getByLabel('Track')).toBeDisabled(); await expect(box.getByLabel('To bar')).toHaveValue('16')
+  await page.screenshot({ path: info.outputPath('random-strobe.png') })
+  await use.click()
+  const strobes = (await loopJson(page)).main.strobe as Fade[]
+  expect(strobes.length).toBeGreaterThan(0); for (const b of strobes) { expect(b.to - b.from).toBe(1); expect(b.from % 4).toBe(0) }
+  await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.getByText('Not saved')).toBeHidden()
+})
+
+test('timeline: the filter picks single positions, movements and strobes, with all, none and others', async ({ page }, info) => {
+  await page.goto('/')
+  const ssd = ssdIn(await openCopy(page, info, 'Pick')), loop = project(info, 'Pick', 'autoloops/loop-001.json'), f = info.outputPath('pick.json')
+  loop.main.strobe = [[4, 8, 50], [8, 12, 80], [12, 16, 50]].map(([from, to, v]) => ({ from, to, start: v, end: v }))
+  writeFileSync(f, JSON.stringify({ autoloops: [loop] })); ssd('begin', 'strobes'); ssd('apply', f)
+  await page.getByRole('button', { name: 'Load the new version' }).click()
+  await page.locator('[data-loop="loop-001"] .loop').click()
+  const events = (kind: string) => page.locator(`[data-lane="main:${kind}"] button`), before = await loopJson(page), press = (name: string) => page.getByRole('button', { name, exact: true }).click(), box = (name: string) => page.getByRole('checkbox', { name: `Show ${name}`, exact: true })
+  await press('Choose strobes'); await box('80%').uncheck()
+  await expect(events('strobe')).toHaveText(['50%', '50%']); await expect(page.getByText('1 of 2', { exact: true })).toBeVisible()
+  await press('Show the other strobes'); await expect(events('strobe')).toHaveText(['80%'])
+  await press('Hide all strobes'); await expect(events('strobe')).toHaveCount(0); await expect(box('80%')).not.toBeChecked()
+  await box('50%').check(); await expect(events('strobe')).toHaveCount(2) // ticking one brings the kind back, with only that
+  await press('Show all strobes'); await expect(events('strobe')).toHaveCount(3)
+  await press('Choose movements'); await press('Show only Oval vertical')
+  await expect(events('movements')).toHaveText(['Oval vertical'])
+  await page.screenshot({ path: info.outputPath('pick.png') })
+  // No key reaches a single thing that is hidden, and nothing of this is in the loop.
+  await page.keyboard.press('Escape'); expect(await loopJson(page)).toEqual(before)
+  await page.keyboard.press('Meta+a'); await page.keyboard.press('Backspace')
+  expect((await loopJson(page)).main.movements).toEqual(before.main.movements.filter((m: { shape: string }) => m.shape !== 'oval-vertical'))
+  await page.keyboard.press('Meta+z'); await press('Show everything')
+  // Everything like what is selected.
+  await events('strobe').first().click(); await press('Only what is selected')
+  await expect(events('strobe')).toHaveText(['50%', '50%']); await expect(page.locator('[data-lane]')).toHaveCount(1)
+  await page.screenshot({ path: info.outputPath('only-selected.png') })
+  await press('Show everything'); await expect(events('strobe')).toHaveCount(3)
+})
+
+test('groups open to show the lights in them, and the filter chooses which tracks to show', async ({ page }, info) => {
   await page.goto('/')
   await openCopy(page, info, 'Inside', tourFiles())
   await page.getByRole('button', { name: /^Opening / }).click()
-  const lanes = page.locator('.timeline section'), lane = (l: string) => page.locator(`[data-lane="${l}"]`), lamp = (n: string) => page.locator('.rig').getByRole('button', { name: new RegExp(`^${n}, DMX`) })
+  const lanes = page.locator('.timeline section'), lane = (l: string) => page.locator(`[data-lane="${l}"]`), lights = page.getByRole('button', { name: 'Lights to show' }), tick = (n: string) => page.getByRole('checkbox', { name: new RegExp(`^Show ${n}(, DMX|$)`) })
   // Lights stand inside their group, and that inside the group around it.
   await expect(page.getByRole('region', { name: 'Pars' }).getByRole('region', { name: 'Back' }).getByRole('region', { name: 'Par right' })).toBeVisible()
   await expect(page.locator('.rig .lamp-group .lamp-group .lamp')).toHaveCount(2)
   const before = await loopJson(page)
-  await lamp('Par left').click()
-  await expect(lamp('Par left')).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('.rig').getByRole('button')).toHaveCount(0) // the preview is only a preview
+  await lights.click(); await tick('Par left').uncheck()
+  await expect(tick('Back')).toHaveJSProperty('indeterminate', true)
   await expect(lanes).toHaveCount(6); await expect(page.getByRole('region', { name: 'Par left' })).toHaveCount(0)
-  await page.locator('.rig').getByRole('button', { name: 'Back', exact: true }).click() // the rest of the group
+  await tick('Par right').uncheck() // the rest of the group
   await expect(lanes).toHaveCount(4)
   await page.screenshot({ path: info.outputPath('hidden.png') })
   // Selecting everything and deleting it leaves alone what is not on the screen, and hiding by itself changes nothing.
@@ -891,11 +1416,11 @@ test('groups open to show the lights in them, and the lights on top choose which
   while (await page.getByRole('button', { name: 'Undo' }).isEnabled()) await page.getByRole('button', { name: 'Undo' }).click()
   await page.reload()
   await expect(lanes).toHaveCount(4) // remembered
-  await page.getByRole('button', { name: 'Show all' }).click()
+  await page.getByRole('button', { name: 'Show everything' }).click()
   await expect(lanes).toHaveCount(7)
-  await lamp('Spot').click({ modifiers: ['Alt'] })
+  await lights.click(); await page.getByRole('button', { name: /^Show only Spot/ }).click()
   await expect(lanes).toHaveCount(2) // the main track and only this light
-  await page.getByRole('button', { name: 'Show all' }).click()
+  await page.getByRole('button', { name: 'Show everything' }).click()
   // A light in a group gets something of its own, which wins over the group.
   await expect(page.getByRole('region', { name: 'Par right' })).toContainText('Follows Back')
   await page.locator('.library').getByRole('button', { name: 'Colour', exact: true }).click()

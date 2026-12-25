@@ -33,7 +33,7 @@ describe('a file with several venues', () => {
     expect([next[1]!.positions, next[2]!.positions[0]!.aim[0]!.pan]).toEqual([club.positions, expect.closeTo(0.5, 4)])
   })
   it('keeps the second colour of a light with UV', () => {
-    expect(bar.looks[0]!.colour[0]).toMatchObject({ extra: 0x00ff0000 })
+    expect(bar.looks[0]!.colour[0]).toMatchObject({ extra: 0x0000ff00 })
     const loop = tourFiles().get('SSAutoLoop1.ssfile')!
     expect(sameBytes(writeAutoloop(readAutoloop(loop)), loop)).toBe(true)
   })

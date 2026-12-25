@@ -116,6 +116,8 @@ The page lists all of it before you export.
 - It stops if SoundSwitch is running, because SoundSwitch could write its own version back.
 - It stops if the project was changed in SoundSwitch since you opened it or last exported. Import those changes first (below), so they are not lost.
 
+**Export as a copy** on the same page makes a separate SoundSwitch project instead, with a name and place you choose. It has everything as it is in the app now, cleaned in the same way, with the tracks, videos and settings of the original. You keep working on the original: its SoundSwitch files stay as they are, and changes you had not exported to it still count as not exported. SoundSwitch may stay open. Changes made there that you have not imported are not in the copy.
+
 ## Changes made in SoundSwitch
 
 You can keep working in SoundSwitch on the same project. Save there, and within a few seconds the app shows what changed and offers to import it. If you press **Later**, a bar stays at the top, and opening a loop, look, position or cue asks again. While you have unsaved edits only the bar shows, and the question comes after you save. **Import from SoundSwitch** on the Export page (`./ssd import`) does the same at any time.
@@ -209,7 +211,12 @@ New projects get their `CLAUDE.md` from `rules/project-template.md`.
 - The header shows whether SoundSwitch has your latest work: **In sync**, **Ready to export** or **Edited in SoundSwitch**. It opens the Export page.
 - **Several venues:** a project can hold more than one. Choose in the header which one you see: its lights, groups and static looks. Autoloops, positions and attribute cues are shared by all venues, with values for each venue's own lights. What a loop has for the others stays as it is.
 - **Groups:** a group of lights has a track of its own in every loop, and opens to show the tracks of the lights in it. A light follows its own track first, then its group, then the main track. Make, rename, fill and ungroup them on the Venue page; SoundSwitch gets them with the next export.
-- **Which tracks you see:** click a light or a group above the timeline to hide or show its tracks, Option-click to see only that one. This never changes the loop.
+- **What the timeline shows:** the bar above it has a switch for each kind of event (intensity, colour, strobe, positions, movement, attribute cues) and a menu with the lights and groups. The arrow beside a kind lists what the loop has of it, such as each cue, movement shape or strobe speed: tick the ones to see. **All**, **None** and **Others** (what is hidden now) are in every list, also that of the lights. **Only what is selected** hides everything that is not like the selected events. Option-click a kind to see only that one. Positions and attribute cues that only affect hidden lights are hidden too. Kinds and lights are remembered for the project, single things for the loop until the page is loaded again. It never changes the loop: what is hidden still plays.
+- **Finding things in a loop:** the library beside the timeline has a number on every position, cue, movement and colour the loop uses. Click one to select it everywhere it is used, as if you had clicked each place in the timeline: move, copy or delete them together, or change them in the panel. For a colour, click another one to **swap** it: a fade that only starts or ends on it keeps its other end. Click it again, or press Escape, to let go. Drag to add one, or press its **+** to add it at the playhead; for a colour, double-click.
+- **Random:** the button above the timeline fills bars with random colours, intensity or strobes. Choose the track, the bars, and how often it changes, from every 8 bars to every 1/16 bar; choose several lengths to mix them. For colours, pick the ones to use, a random order or your own, and whether they jump, fade into each other, are fades of their own, or a mix. For intensity, the lowest and highest level, in steps, ramps or pulses. For strobes, the range of speeds, how many of the steps have one and how long it lasts. **Shuffle** until you like the preview, then **Put in the loop**. It replaces what that track has in those bars and leaves the rest alone, as one step to undo. Select events first to start with their track and bars. Agents make random patterns too, in their own way: ask for "random blues and pinks, a change every half bar, in bars 9 to 16".
+- **Positions and cues on the timeline:** each has a code of three characters, such as D7K, that belongs to the position or cue: it is the same wherever it is used, in every loop, and also after a rename. The library, the Positions and Attribute cues screens and `ssd describe` show it too, and searching for it there works. Each kind has its own shape: a pin is a position, a hexagon an attribute cue, a capsule a movement, stripes a strobe. The colour is that of the position, cue or movement shape, the same in every loop. Choose it in its panel by what it means, such as red for a peak or cyan for calm; until then it gets an automatic, muted one. These colours stay in this app and are not colours of light. A mark keeps its size at every zoom; marks that would cover each other get a row of their own. Point at one for its name, or click one to see and edit it beside the loop, with the same panel as on its own screen. **Save position** or **Save cue** changes it everywhere it is used; **Duplicate** makes a copy and uses it in the event you clicked.
+- **Strobes on the timeline:** the dashes in a strobe block are its flashes: closer together is faster, and they change along a block whose speed does. SoundSwitch only sends a speed in percent and every light makes its own rate of it, so they are a guide, with 100% taken as 20 flashes a second at the BPM above. Zoomed out, one dash stands for several flashes, the same number in every block; point at a block to read it.
+- **White, amber and UV:** lights that have such LEDs get a slider for each under the colour, in loops and static looks, and the library has them as colours of their own. They are part of the colour, as in SoundSwitch, so they fade and dim with it; a block that uses them shows W, A or UV. The slider says which lights it is for and what the channel is called there, because some light profiles use the white channel for something else. Projects opened with an earlier version get back what SoundSwitch had of them, except where you changed the colour since.
 - **A light without a track:** a light with no intensity, colour or movement, such as an on/off smoke machine, has nothing to put on a track, so the timeline leaves it out, also inside its group. Switch it with attribute cues on the main track.
 - Ticks and menus on a pad appear when you point at it.
 - Animations follow the system setting for reduced motion.
@@ -219,18 +226,19 @@ New projects get their `CLAUDE.md` from `rules/project-template.md`.
 | | |
 |---|---|
 | All lists | Tick several items to delete, duplicate or rename them together, and to move loops to another bank |
+| Order of loops and looks | Drag one onto another pad, and what is in between moves up. Drop it on a bank to move it there; when that bank is full, you choose the pad to switch with, and what was there comes back to the pad you left. The menu of each pad does the same without dragging |
 | Autoloops | Everything, in lengths of 8, 16, 32, 64 or 128 bars |
 | Static looks | Everything except fades, movement effects and the names of look banks. 4 banks of 32; projects last saved before SoundSwitch 2.11 have only the first |
 | Autoloop banks | Everything |
 | Button colours ("MIDI Output Color") | Shown on the edge of every pad. Click it to change one, or tick several; agents set them too. Exporting writes them. A button without one keeps its colour, and so does one you recolour in SoundSwitch afterwards. Colours picked in SoundSwitch are not imported |
 | Button mode of static looks (toggle or press) | Shown on every look's pad. Change it in the pad's menu, or for several ticked looks; agents set it too. It follows the same rules as the colours |
-| Positions, attribute cues | Create, edit, describe, rename, delete. Deleting one that is in use asks what should replace it |
+| Positions, attribute cues | Create, edit, add notes, rename, delete. Deleting one that is in use asks what should replace it |
 | Venue | Kind of light, how moving heads are mounted, names, places, notes, for each brand and model a link to the manual and its DMX map as text, pictures or PDF, and the order fixtures are shown in, plus your own colours. To correct where the pictures say a head points, see [Moving heads](#moving-heads-that-point-the-wrong-way). These stay in this app: SoundSwitch has nowhere to store them |
 | Fixtures, DMX addresses, venues | Shown here, but only changed in SoundSwitch; save there and import the changes here |
 
 Notes on lights come in two kinds, both on the Venue page. **Brand and model**: the real brand and model, plus what is true for every light of it, such as what the gobo values show; written once and shared. **Only this light**: its name, place and anything that sets it apart.
 
-Descriptions on positions, cues and fixtures are what an agent knows about your room, so they directly improve its designs.
+**Every autoloop, static look, position and attribute cue has Notes too**: what you are going for, what it looks like and when to use it. A loop shows them beside the timeline while nothing is selected, a look above its lights. **Name and notes**, in the menu of every pad and beside the title in both editors, changes both together. Agents write them for what they create, and start from them the next time you ask for a change, so correct them whenever they miss the point. Notes are what an agent knows about your room and your intentions, so they directly improve its designs. They stay in this app and are never written into SoundSwitch's files.
 
 ### Moving heads that point the wrong way
 
@@ -241,7 +249,7 @@ SoundSwitch stores only how far each motor is turned, in percent. The app works 
 3. **Turn a quarter** until it faces the right way, or **Swap left and right**.
 4. **Pan range** and **Tilt range** are in the manual. With a tilt range that is too large, a beam on the floor can look as if it points up.
 5. If beams that should cross open instead, check that the names of the left and right head are not swapped.
-6. Press **Save notes**.
+6. Press **Save**.
 
 This changes only the pictures and what an agent is told, and with it the new positions an agent makes. It never changes the positions you have.
 

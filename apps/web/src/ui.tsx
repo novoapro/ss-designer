@@ -1,3 +1,4 @@
+import { PART_NAMES, PARTS, said, seen, tidyExtra, type Extra, type Part } from '../../../packages/model/src/extra.ts'
 import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Autoloop, Changes, Fixture, Issue, Loaded, Notes, Project } from './api'
 import { ask } from './dialog'
@@ -10,7 +11,7 @@ const ICONS = {
   cues: 'M12 3l2.6 5.900 6.400.6-4.800 4.300 1.400 6.300L12 16.800 6.400 20.100l1.400-6.300L3 9.500l6.400-.6z',
   positions: 'M12 3v4M12 17v4M3 12h4M17 12h4M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
   changes: 'M3 12a9 9 0 1 0 3-6.700L3 8M3 3v5h5M12 7v5l3 2', export: 'M12 15V3M7 8l5-5 5 5M4 15v5h16v-5', back: 'M15 5l-7 7 7 7', play: 'M7 4l13 8-13 8z', stop: 'M6 6h12v12H6z', undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',
-  plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', more: 'M12 5h.01M12 12h.01M12 19h.01', close: 'M6 6l12 12M18 6L6 18', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', folder: 'M3 6h6l2 2h10v11H3z', chevron: 'M9 6l6 6-6 6', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', code: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
+  dice: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', more: 'M12 5h.01M12 12h.01M12 19h.01', close: 'M6 6l12 12M18 6L6 18', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', folder: 'M3 6h6l2 2h10v11H3z', chevron: 'M9 6l6 6-6 6', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', code: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16.500 16.500L21 21', check: 'M5 12.500l4.500 4.500L19 7.500', warn: 'M12 4l9 16H3zM12 10v4M12 17h.01', spark: 'M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3',
 } as const
 export type IconName = keyof typeof ICONS
@@ -55,19 +56,35 @@ export function Num({ label, value, onChange, min, max, step = 1, unit }: { labe
     if (Number.isFinite(v)) { const c = Math.min(max ?? v, Math.max(min ?? v, v)); last.current = c; onChange(c) }
   }} onBlur={() => setText(show(last.current))} /></label>
 }
+/** What a loop, look, position or cue is for. The same field everywhere, as agents read all four in the same way. */
+export const NoteField = ({ value, placeholder, onChange }: { value: string; placeholder: string; onChange: (v: string) => void }) => (
+  <label className="field"><span>Notes</span><textarea rows={3} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} /><small>What you are going for, what it looks like and when to use it. Agents start from this; it is never sent to SoundSwitch.</small></label>
+)
+/** The `about` of a loop or look with this note, to spread into it. */
+export const withNote = <T extends { note?: string | undefined }>(about: T | undefined, note: string) => ({ about: { ...about, note } as T })
 /** How far a slider is filled, for the style sheet. */
 export const fill = (value: number, max: number) => ({ '--fill': `${(value / max) * 100}%` }) as CSSProperties
 export const Slider = ({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) => (
   <div className="slider"><input type="range" aria-label={`${label} slider`} min={0} max={100} value={value} style={fill(value, 100)} onChange={(e) => onChange(e.target.valueAsNumber)} /><Num label={label} unit="%" value={value} min={0} max={100} onChange={onChange} /></div>
 )
 
-export function Colour({ label, value, fixture, onChange }: { label: string; value: string; fixture?: Fixture | undefined; onChange: (v: string) => void }) {
-  const { colours, change } = useContext(Palette)
+/** The lights that have white, amber or UV, by channel, with what the channel is called when that says something else. */
+export type Parts = { part: Part; on: string }[]
+export const partsOf = (project: Project, lights: Fixture[]): Parts => PARTS.flatMap((part) => {
+  const on = new Set(lights.flatMap((f) => (f.colourExtras ?? []).filter((x) => x.part === part).map((x) => `${fixtureLabel(f, project.notes)}${x.name.toLowerCase() === part ? '' : ` (${x.name})`}`)))
+  return on.size ? [{ part, on: [...on].join(', ') }] : []
+})
+
+/** Picks a colour, and white, amber and UV on lights that have them. `rgb` is false for a light that has only those. */
+export function Colour({ label, value, extra, parts = [], rgb = true, fixture, onChange }: { label: string; value: string; extra?: Extra | undefined; parts?: Parts; rgb?: boolean; fixture?: Fixture | undefined; onChange: (v: string, extra: Extra | undefined) => void }) {
+  const { colours, change } = useContext(Palette), now = said(value, extra), fits = colours.filter((c) => PARTS.every((p) => !c.extra?.[p] || parts.some((x) => x.part === p)))
+  const shown = PARTS.filter((p) => extra?.[p] || parts.some((x) => x.part === p)), put = (p: Part, v: number) => onChange(value, tidyExtra({ ...extra, [p]: Math.round(v) }))
   return (
     <div className="field"><span>{label}</span>
-      <span className="row"><input type="color" aria-label={label} value={value.toLowerCase()} onChange={(e) => onChange(e.target.value.toUpperCase())} /><code>{value}</code>{!colours.some((c) => c.colour === value) && <button type="button" className="plain link" onClick={() => change((now) => [...now.filter((c) => c.colour !== value), { name: value, colour: value }])}>Keep in your colours</button>}</span>
-      {!fixture?.wheelColours && colours.length > 0 && <span className="row wrap">{colours.map((c) => <button type="button" key={c.name + c.colour} className="swatch" style={{ background: c.colour }} title={c.name} aria-label={`${label}: ${c.name}`} onClick={() => onChange(c.colour)} />)}</span>}
-      {fixture?.wheelColours && <span className="row wrap">{fixture.wheelColours.map((w) => <button type="button" key={w.name} className="swatch" style={{ background: w.colour }} title={`Wheel: ${w.name}`} aria-label={`${label}: ${w.name}`} onClick={() => onChange(w.colour)} />)}</span>}
+      <span className="row">{rgb && <input type="color" aria-label={label} value={value.toLowerCase()} onChange={(e) => onChange(e.target.value.toUpperCase(), extra)} />}{extra && <i className="swatch" title="With white, amber and UV" style={{ background: seen(value, extra) }} />}<code>{now}</code>{!colours.some((c) => said(c.colour, c.extra) === now) && <button type="button" className="plain link" onClick={() => change((list) => [...list.filter((c) => said(c.colour, c.extra) !== now), { name: now.slice(0, 64), colour: value, ...(extra ? { extra } : {}) }])}>Keep in your colours</button>}</span>
+      {shown.map((p) => { const on = parts.find((x) => x.part === p)?.on; return <div className="part" key={p}><span>{PART_NAMES[p]}</span><input type="range" className={p} aria-label={`${label}: ${PART_NAMES[p]} slider`} min={0} max={255} value={extra?.[p] ?? 0} style={fill(extra?.[p] ?? 0, 255)} onChange={(e) => put(p, e.target.valueAsNumber)} /><Num label={`${label}: ${PART_NAMES[p]}`} value={extra?.[p] ?? 0} min={0} max={255} onChange={(v) => put(p, v)} /><small>{on ? `On ${on}` : 'No light here has it'}</small></div> })}
+      {!fixture?.wheelColours && fits.length > 0 && <span className="row wrap">{fits.map((c) => <button type="button" key={c.name + said(c.colour, c.extra)} className="swatch" style={{ background: seen(c.colour, c.extra) }} title={c.name} aria-label={`${label}: ${c.name}`} onClick={() => onChange(c.colour, c.extra)} />)}</span>}
+      {fixture?.wheelColours && <span className="row wrap">{fixture.wheelColours.map((w) => <button type="button" key={w.name} className="swatch" style={{ background: w.colour }} title={`Wheel: ${w.name}`} aria-label={`${label}: ${w.name}`} onClick={() => onChange(w.colour, extra)} />)}</span>}
     </div>
   )
 }
@@ -82,8 +99,8 @@ export function Menu({ label, text, icon = 'more', title, disabled, children }: 
     if (!open) return
     const away = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
-    addEventListener('pointerdown', away); addEventListener('keydown', key)
-    return () => { removeEventListener('pointerdown', away); removeEventListener('keydown', key) }
+    addEventListener('pointerdown', away, true); addEventListener('keydown', key) // capture: the timeline keeps its own presses to itself
+    return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key) }
   }, [open])
   return <div className="menu" ref={box}><button className={text ? '' : 'icon-button'} aria-label={label} title={title} disabled={disabled} aria-expanded={open} onClick={() => setOpen(!open)}>{text ?? <Icon name={icon} />}</button>{open && <div className="menu-items" onClick={(e) => { if ((e.target as HTMLElement).closest('button')) setOpen(false) }}>{children}</div>}</div>
 }
@@ -101,13 +118,16 @@ export interface Openable { open: string | undefined; setOpen: (id?: string) => 
 export const unsaved = { now: false }
 /** Asked before anything that replaces what is on the screen. */
 export const mayLose = async () => !unsaved.now || ask({ title: 'Lose your unsaved edits?', body: <p>Your edits on this screen are not saved yet and will be lost.</p>, ok: 'Continue without saving', danger: true })
+/** What has unsaved edits now. A loop and the details of a cue can be open together, and saving one leaves the other unsaved. */
+const holding = new Set<object>()
 export function useUnsaved(dirty: boolean) {
   useEffect(() => {
     if (!dirty) return
-    unsaved.now = true
+    const mine = {}
+    holding.add(mine); unsaved.now = true
     const warn = (e: BeforeUnloadEvent) => e.preventDefault()
     addEventListener('beforeunload', warn)
-    return () => { unsaved.now = false; removeEventListener('beforeunload', warn) }
+    return () => { holding.delete(mine); unsaved.now = holding.size > 0; removeEventListener('beforeunload', warn) }
   }, [dirty])
 }
 export const ago = (iso: string) => {

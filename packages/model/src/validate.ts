@@ -1,6 +1,7 @@
 import { same } from './convert.ts'
 import { modelKey } from './fixture-type.ts'
-import { targetsOf, venueOf, venuesOf } from './rig.ts'
+import { PARTS, said, type Extra } from './extra.ts'
+import { takesColour, targetsOf, venueOf, venuesOf } from './rig.ts'
 import { BEATS_PER_BAR, LOOP_BARS, LOOPS_PER_BANK, LOOP_SLOTS, type Autoloop, type Fixture, type Project, type StaticLook, type VenueInfo } from './schema.ts'
 
 export interface Issue { level: 'error' | 'warning'; file: string; path: string; message: string; allowed?: string[] }
@@ -74,6 +75,12 @@ type Report = (level: Issue['level'], file: string, path: string, message: strin
 
 const label = (x: { id: string; name: string }) => `${x.id} (${x.name})`
 
+/** Which of white, amber and UV are asked for but not there. */
+function missing(lights: Pick<Fixture, 'colourExtras'>[], asked: (Extra | undefined)[]): string | undefined {
+  const none = PARTS.filter((p) => asked.some((e) => e?.[p]) && !lights.some((f) => f.colourExtras?.some((x) => x.part === p))).map((p) => (p === 'uv' ? 'UV' : p))
+  return none.length ? none.join(' or ') : undefined
+}
+
 function wheelWarning(f: Pick<Fixture, 'name' | 'wheelColours'>, colour: string): string | undefined {
   const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
   const [r, g, b] = rgb(colour) as [number, number, number]
@@ -146,7 +153,10 @@ function validateLoop(l: Autoloop, p: Project, report: Report) {
   points('main.positions', m.positions); blocks('main.movements', m.movements); points('main.cues', m.cues)
   const first = m.intensity?.[0], last = m.intensity?.at(-1)
   if (first && last && Math.abs(first.percent - last.percent) > 50) warn('main.intensity', `ends at ${last.percent}% but starts at ${first.percent}%, so the loop will jump when it repeats`)
-  if (m.colour?.length && m.colour[0]!.start !== m.colour.at(-1)!.end && m.colour.at(-1)!.to >= l.lengthBeats && m.colour.at(-1)!.start !== m.colour.at(-1)!.end)
+  const ends = (c: NonNullable<typeof m.colour>[number]) => [said(c.start, c.startExtra), said(c.end, c.endExtra)], asks = (list: typeof m.colour) => (list ?? []).flatMap((c) => [c.startExtra, c.endExtra])
+  const nowhere = missing(p.venue.fixtures, asks(m.colour))
+  if (nowhere) warn('main.colour', `no light here has ${nowhere}, so that does nothing`)
+  if (m.colour?.length && ends(m.colour[0]!)[0] !== ends(m.colour.at(-1)!)[1] && m.colour.at(-1)!.to >= l.lengthBeats && ends(m.colour.at(-1)!)[0] !== ends(m.colour.at(-1)!)[1])
     warn('main.colour', 'the last fade does not end on the first colour, so the colour will jump when the loop repeats')
 
   m.strobe?.forEach((s, i) => {
@@ -173,7 +183,7 @@ function validateLoop(l: Autoloop, p: Project, report: Report) {
     if (!f) return err(`${at}.fixture`, `there is no fixture${p.venue.groups ? ' or group' : ''} "${t.fixture}"`, targets.map(label))
     if (used.has(f.id)) err(`${at}.fixture`, `${f.id} already has a track in this loop`)
     used.add(f.id)
-    if (t.colour?.length && f.capabilities.colour === 'none') err(`${at}.colour`, `${label(f)} cannot change colour`)
+    if (t.colour?.length && !takesColour(f)) err(`${at}.colour`, `${label(f)} cannot change colour`)
     if (t.movements?.length && !f.capabilities.position) err(`${at}.movements`, `${label(f)} cannot move`)
     if (t.intensity && !f.capabilities.dimmer) err(`${at}.intensity`, `${label(f)} has no dimmer`)
     blocks(`${at}.colour`, t.colour); blocks(`${at}.movements`, t.movements)
@@ -191,6 +201,8 @@ function validateLoop(l: Autoloop, p: Project, report: Report) {
     }
     const colour = t.colour?.flatMap((c) => [c.start, c.end]).flatMap((c) => (f.members ?? [f]).map((x) => wheelWarning(x, c))).find(Boolean)
     if (colour) warn(`${at}.colour`, colour)
+    const not = missing(f.members ?? [f as Fixture], asks(t.colour))
+    if (not) warn(`${at}.colour`, `${label(f)} has no ${not}, so that does nothing`)
   })
 }
 
@@ -211,7 +223,7 @@ function validateLook(l: StaticLook, p: Project, report: Report) {
     used.add(f.id)
     const c = f.capabilities, note = p.notes.fixtures[f.id]
     if (t.intensity !== undefined && !c.dimmer) err(`${at}.intensity`, `${label(f)} has no dimmer`)
-    if (t.colour && c.colour === 'none') err(`${at}.colour`, `${label(f)} cannot change colour`)
+    if (t.colour && !takesColour(f)) err(`${at}.colour`, `${label(f)} cannot change colour`)
     if (t.strobe && !c.strobe) err(`${at}.strobe`, `${label(f)} cannot strobe`)
     if (t.position && !c.position) err(`${at}.position`, `${label(f)} cannot move`)
     const names = f.attributes.map((a) => a.name)
@@ -220,5 +232,7 @@ function validateLook(l: StaticLook, p: Project, report: Report) {
     if (note?.maxIntensity !== undefined && (t.intensity ?? 0) > note.maxIntensity) warn(`${at}.intensity`, `notes limit ${label(f)} to ${note.maxIntensity}%`)
     const colour = t.colour && wheelWarning(f, t.colour)
     if (colour) warn(`${at}.colour`, colour)
+    const not = missing([f], [t.colourExtra])
+    if (not) warn(`${at}.colourExtra`, `${label(f)} has no ${not}, so that does nothing`)
   })
 }

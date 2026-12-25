@@ -3,6 +3,7 @@ import {
   type AutoloopFile, type ColourBlock, type IdIndex, type Look, type AttributeCue, type MovementBlock, type Position, type Venue as FileVenue,
 } from '@ssd/codec'
 import { BEATS_PER_BAR, MOVEMENT_SHAPES, NAME_LIMIT, type Autoloop, type Fixture, type FixtureTrack, type LookFixture, type Project, type StaticLook, type VenueInfo } from './schema.ts'
+import { packExtra, PART_TYPES, PARTS, tidyExtra, unpackExtra, type Extra } from './extra.ts'
 import { rowOf, targetsOf, venuesOf, type Target } from './rig.ts'
 
 const TICKS = 600
@@ -76,18 +77,20 @@ export function describeVenues(venues: Venue[]): VenueInfo {
     // A colour wheel belongs to one part of a light that has several.
     const colour = has(TYPE.red, TYPE.green, TYPE.blue) ? 'rgb' : p.wheel.length && (f.cells === 1 || has(TYPE.wheel)) ? 'wheel' : 'none'
     const names = attributeNames(venue, f.row)
+    const colourExtras = PARTS.flatMap((part) => { const a = own.find((x) => x.type === PART_TYPES[part]); return a ? [{ part, name: a.name, channel: a.channel + 1 }] : [] })
     return {
       id: fixtureId(venue, f.row), name: f.name, profile: p.name.trim(), manufacturer: p.manufacturer,
       dmx: { start: f.address + 1, channels: Math.max(0, ...(mode.length ? mode : own).map((a) => Math.max(a.channel, a.fineChannel))) + 1 },
-      capabilities: { colour, dimmer: has(TYPE.dimmer) || colour !== 'none', strobe: has(TYPE.strobe), position: has(TYPE.pan, TYPE.tilt) },
+      capabilities: { colour, dimmer: has(TYPE.dimmer) || colour !== 'none' || colourExtras.length > 0, strobe: has(TYPE.strobe), position: has(TYPE.pan, TYPE.tilt) },
       ...(colour === 'wheel' ? { wheelColours: p.wheel.map((w) => ({ name: w.name, colour: toHex(w.argb) })) } : {}),
+      ...(colourExtras.length ? { colourExtras } : {}),
       attributes: [...names].map(([type, name]) => ({ name, channel: own.find((a) => a.type === type)!.channel + 1 })),
       ...at(venue), ...(f.cells > 1 ? { parts: f.cells } : {}), ...(f.controlGroup ? { controlGroup: f.controlGroup } : {}),
     }
   }))
   const groups = venues.flatMap((v) => [...v.groups].sort((a, b) => a.row - b.row).map((g) => ({ id: groupId(v, g.row), name: named(g.name, 'Unnamed group'), ...at(v), members: g.members.map((row) => (v.groups.some((x) => x.row === row) ? groupId : fixtureId)(v, row)) })))
   return {
-    schema: 'venue/v2', id: main.guid, name: main.name, fixtures,
+    schema: 'venue/v3', id: main.guid, name: main.name, fixtures,
     positions: main.positions.map((p) => ({ id: p.guid, name: named(p.name, 'Unnamed position'), aim: venues.flatMap((v) => (v.positions.find((x) => x.guid === p.guid)?.aim ?? []).map((a) => ({ fixture: fixtureId(v, a.row), pan: unit(a.pan), tilt: unit(a.tilt) }))) })),
     attributeCues: main.attributeCues.map((c) => ({
       id: c.guid, name: named(c.name, 'Unnamed cue'),
@@ -144,16 +147,18 @@ const rowsOf = (venues: Venue[]) => venues.flatMap((venue) => [...venue.groups.m
 
 // ---------------------------------------------------------------- autoloops
 
-const colourOut = (c: ColourBlock) => ({ from: toBeat(c.start), to: toBeat(c.end), start: toHex(c.from), end: toHex(c.to) })
+interface ReadableColour { from: number; to: number; start: string; end: string; startExtra?: Extra | undefined; endExtra?: Extra | undefined }
+/** Only written down where there is any. */
+const extras = (a: Extra | undefined, b: Extra | undefined) => { const startExtra = tidyExtra(a), endExtra = tidyExtra(b); return { ...(startExtra ? { startExtra } : {}), ...(endExtra ? { endExtra } : {}) } }
+const colourOut = (c: ColourBlock): ReadableColour => ({ from: toBeat(c.start), to: toBeat(c.end), start: toHex(c.from), end: toHex(c.to), ...extras(unpackExtra(c.fromExtra), unpackExtra(c.toExtra)) })
 const movementOut = (m: MovementBlock) => ({
   from: toBeat(m.start), to: toBeat(m.end), shape: MOVEMENT_SHAPES[m.shape]!, ...(m.flag ? { reverse: true } : {}),
   speed: { start: unit(m.params[0]!), end: unit(m.params[1]!) }, size: { start: unit(m.params[2]!), end: unit(m.params[3]!) },
 })
 /** SoundSwitch can hold a movement without a shape. It does nothing, so it is not shown. */
 const shaped = (list: MovementBlock[]) => list.filter((m) => m.shape >= 0).map(movementOut)
-type ReadableColour = ReturnType<typeof colourOut>
 type ReadableMovement = Omit<ReturnType<typeof movementOut>, 'reverse'> & { reverse?: boolean | undefined }
-const colourIn = (c: ReadableColour): ColourBlock => ({ start: toTick(c.from), end: toTick(c.to), from: fromHex(c.start), to: fromHex(c.end) })
+const colourIn = (c: ReadableColour): ColourBlock => ({ start: toTick(c.from), end: toTick(c.to), from: fromHex(c.start), to: fromHex(c.end), fromExtra: packExtra(c.startExtra), toExtra: packExtra(c.endExtra) })
 const movementIn = (m: ReadableMovement): MovementBlock => ({
   start: toTick(m.from), end: toTick(m.to), shape: MOVEMENT_SHAPES.indexOf(m.shape), flag: m.reverse ? 1 : 0,
   params: [m.speed.start / 100, m.speed.end / 100, m.size.start / 100, m.size.end / 100],
@@ -214,6 +219,7 @@ export function arranged(p: Project): Project {
 export function normaliseLoop(loop: Autoloop, venue: VenueInfo): Autoloop {
   const beat = (b: number) => toBeat(toTick(b)), level = (v: number) => round(v, 2)
   const span = <T extends { from: number; to: number }>(e: T): T => ({ ...e, from: beat(e.from), to: beat(e.to) })
+  const tint = ({ startExtra, endExtra, ...c }: ReadableColour) => ({ ...span(c), ...extras(startExtra, endExtra) })
   const points = (list?: { beat: number; percent: number }[]) => list?.map((q) => ({ beat: beat(q.beat), percent: level(q.percent) }))
   const pair = (q: { start: number; end: number }) => ({ start: level(q.start), end: level(q.end) })
   const mv = (list?: ReadableMovement[]) => list?.map(({ reverse, ...m }) => ({ ...span(m), speed: pair(m.speed), size: pair(m.size), ...(reverse ? { reverse } : {}) }))
@@ -222,11 +228,11 @@ export function normaliseLoop(loop: Autoloop, venue: VenueInfo): Autoloop {
   return {
     ...loop,
     main: tidy({
-      ...m, intensity: points(m.intensity), colour: m.colour?.map(span), strobe: m.strobe?.map((s) => ({ ...span(s), ...pair(s) })), movements: mv(m.movements),
+      ...m, intensity: points(m.intensity), colour: m.colour?.map(tint), strobe: m.strobe?.map((s) => ({ ...span(s), ...pair(s) })), movements: mv(m.movements),
       positions: m.positions?.map((p) => ({ ...p, beat: beat(p.beat) })), cues: m.cues?.map((c) => ({ ...c, beat: beat(c.beat) })),
     }),
     tracks: loop.tracks.map((t) => normalTrack({
-      ...t, colour: t.colour?.map(span), movements: mv(t.movements),
+      ...t, colour: t.colour?.map(tint), movements: mv(t.movements),
       intensity: t.intensity && { active: t.intensity.active.map(span), points: points(t.intensity.points)! },
     }))
       .filter((t) => Object.keys(t).length > 1 || !order.has(t.fixture))
@@ -362,7 +368,7 @@ export function lookToReadable(look: Look, venue: Venue, slot: number, many = fa
       const attributes = Object.fromEntries(look.attributes.filter((a) => a.row === f.row).map((a) => [attributeName(venue, f.row, a.attribute), toByte(a.value)]))
       const entry: LookFixture = {
         fixture: fixtureId(venue, f.row),
-        ...(i ? { intensity: unit(i.value) } : {}), ...(s ? { strobe: unit(s.value) } : {}), ...(c ? { colour: toHex(c.argb) } : {}),
+        ...(i ? { intensity: unit(i.value) } : {}), ...(s ? { strobe: unit(s.value) } : {}), ...(c ? { colour: toHex(c.argb), ...(unpackExtra(c.extra) ? { colourExtra: unpackExtra(c.extra) } : {}) } : {}),
         ...(p && venue.positions.some((x) => x.guid === p.guid) ? { position: p.guid } : {}),
         ...(Object.keys(attributes).length ? { attributes } : {}),
       }
@@ -376,7 +382,8 @@ export function normaliseLook(look: StaticLook, venue: VenueInfo): StaticLook {
   return {
     ...look,
     fixtures: look.fixtures.map((f) => {
-      const { attributes, ...rest } = f
+      const { attributes, colourExtra, ...rest } = f, extra = tidyExtra(colourExtra)
+      if (extra) Object.assign(rest, { colour: rest.colour ?? '#000000', colourExtra: extra })
       if (rest.intensity !== undefined) rest.intensity = round(rest.intensity, 2)
       if (rest.strobe !== undefined) rest.strobe = round(rest.strobe, 2)
       return attributes && Object.keys(attributes).length ? { ...rest, attributes } : rest
@@ -395,7 +402,7 @@ export function readableToLook(look: StaticLook, venue: Venue, before?: { raw: L
       [...list.filter((e) => e.key !== f.device), ...(entry ? [entry] : [])].sort((a, b) => a.key - b.key)
     if (now?.intensity !== was?.intensity) out.intensity = put(out.intensity, now?.intensity === undefined ? undefined : { key: f.device, value: now.intensity / 100 })
     if (now?.strobe !== was?.strobe) out.strobe = put(out.strobe, now?.strobe === undefined ? undefined : { key: f.device, value: now.strobe / 100 })
-    if (now?.colour !== was?.colour) out.colour = put(out.colour, now?.colour === undefined ? undefined : { key: f.device, argb: fromHex(now.colour) })
+    if (now?.colour !== was?.colour || !same(now?.colourExtra, was?.colourExtra)) { const extra = packExtra(now?.colourExtra); out.colour = put(out.colour, now?.colour === undefined ? undefined : { key: f.device, argb: fromHex(now.colour), ...(extra ? { extra } : {}) }) }
     if (now?.position !== was?.position) out.position = put(out.position, now?.position === undefined ? undefined : { key: f.device, guid: now.position })
     if (!same(now?.attributes, was?.attributes)) {
       const old = out.attributes.filter((a) => a.row === f.row)

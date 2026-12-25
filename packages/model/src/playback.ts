@@ -1,4 +1,5 @@
 import { headSetup, motorSigns, restAim, type MotorAim } from './direction.ts'
+import { mixExtra, said, seen, type Extra } from './extra.ts'
 import { groupsOf } from './rig.ts'
 import type { Autoloop, Fixture, Project, VenueInfo } from './schema.ts'
 
@@ -17,11 +18,16 @@ export function levelAt(points: { beat: number; percent: number }[] | undefined,
   const a = points[i]!, b = points[i + 1]
   return b && b.beat > a.beat ? a.percent + ((b.percent - a.percent) * (beat - a.beat)) / (b.beat - a.beat) : a.percent
 }
-export function colourAt(blocks: { from: number; to: number; start: string; end: string }[] | undefined, beat: number) {
+interface Block { from: number; to: number; start: string; end: string; startExtra?: Extra | undefined; endExtra?: Extra | undefined }
+function tintAt(blocks: Block[] | undefined, beat: number) {
   const c = blocks?.find((x) => x.from <= beat && x.to > beat)
-  return c && mix(c.start, c.end, (beat - c.from) / (c.to - c.from))
+  if (!c) return undefined
+  const t = (beat - c.from) / (c.to - c.from)
+  return { colour: mix(c.start, c.end, t), extra: mixExtra(c.startExtra, c.endExtra, t) }
 }
-export interface Light { colour: string | undefined; level: number; strobe: boolean; position: string | undefined; moving: boolean }
+/** With white, amber and UV in it. */
+export const colourAt = (blocks: Block[] | undefined, beat: number) => { const c = tintAt(blocks, beat); return c && seen(c.colour, c.extra) }
+export interface Light { /** As the eye gets it. */ colour: string | undefined; /** The same in words, with white, amber and UV apart. */ said: string | undefined; level: number; strobe: boolean; position: string | undefined; moving: boolean }
 
 /** The tracks that decide what a light does, the strongest first: its own, then those of the groups it is in. The main track comes after them. */
 export const tracksFor = (venue: Pick<VenueInfo, 'fixtures' | 'groups'>, loop: Autoloop, id: string) => [id, ...groupsOf(venue, id).map((g) => g.id)].flatMap((x) => loop.tracks.find((t) => t.fixture === x) ?? [])
@@ -30,14 +36,17 @@ export const tracksFor = (venue: Pick<VenueInfo, 'fixtures' | 'groups'>, loop: A
 export function lightAt(venue: Pick<VenueInfo, 'fixtures' | 'groups'>, loop: Autoloop, f: Fixture, beat: number): Light {
   const tracks = tracksFor(venue, loop, f.id), c = f.capabilities
   const own = tracks.map((t) => (t.intensity?.active.some((r) => r.from <= beat && r.to > beat) ? levelAt(t.intensity.points, beat) : undefined)).find((x) => x !== undefined)
-  let colour = tracks.map((t) => colourAt(t.colour, beat)).find((x) => x !== undefined) ?? colourAt(loop.main.colour, beat)
-  if (colour && f.wheelColours?.length) {
-    const want = rgb(colour), far = (h: string) => { const x = rgb(h); return Math.hypot(x[0] - want[0], x[1] - want[1], x[2] - want[2]) }
+  const tint = tracks.map((t) => tintAt(t.colour, beat)).find((x) => x !== undefined) ?? tintAt(loop.main.colour, beat), has = f.colourExtras?.map((x) => x.part) ?? []
+  const extra = tint?.extra && Object.fromEntries(Object.entries(tint.extra).filter(([p]) => (has as string[]).includes(p))), base = tint && (c.colour === 'none' && has.length ? '#000000' : tint.colour)
+  let colour = base && seen(base, extra), words = base && said(base, extra)
+  if (tint && f.wheelColours?.length) {
+    const want = rgb(tint.colour), far = (h: string) => { const x = rgb(h); return Math.hypot(x[0] - want[0], x[1] - want[1], x[2] - want[2]) }
     colour = f.wheelColours.reduce((a, b) => (far(b.colour) < far(a.colour) ? b : a)).colour
+    words = said(colour, extra)
   }
   const at = (l?: { from: number; to: number }[]) => !!l?.some((r) => r.from <= beat && r.to > beat)
   return {
-    colour, level: own ?? levelAt(loop.main.intensity, beat) ?? 100, strobe: c.strobe && at(loop.main.strobe),
+    colour, said: words, level: own ?? levelAt(loop.main.intensity, beat) ?? 100, strobe: c.strobe && at(loop.main.strobe),
     position: c.position ? loop.main.positions?.findLast((p) => p.beat <= beat)?.position : undefined, moving: c.position && (tracks.some((t) => at(t.movements)) || at(loop.main.movements)),
   }
 }

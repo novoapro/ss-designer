@@ -48,6 +48,7 @@ export const api = {
   open: (path: string) => post<{ id: string }>('/open', { path }, '/api/soundswitch'),
   soundSwitch: (id: string) => call<SoundSwitchStatus | null>(`/${id}/soundswitch`),
   saveTo: (id: string, revision: string, allow: { running?: boolean; changed?: boolean }) => post<{ path: string; backup: string; written: number; deleted: number; buttons: number; note?: string }>(`/${id}/soundswitch/export`, { revision, ...allow }),
+  exportCopy: (id: string, revision: string, folder: string, name: string) => post<{ path: string; note?: string }>(`/${id}/soundswitch/copy`, { revision, folder, name }),
   incomingMark: (id: string) => call<{ mark: string | null }>(`/${id}/soundswitch/mark`),
   incoming: (id: string) => call<Incoming | null>(`/${id}/soundswitch/incoming`),
   importFrom: (id: string, revision: string, choices: Record<string, Choice>) => post<{ notes: string[] }>(`/${id}/soundswitch/import`, { revision, choices }),

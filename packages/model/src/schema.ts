@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { Part } from './extra.ts'
 import { FIXTURE_TYPES } from './fixture-type.ts'
 
 export const BEATS_PER_BAR = 4
@@ -19,10 +20,13 @@ const name = z.string().trim().min(1).max(NAME_LIMIT), newName = z.string().trim
 const beat = z.number().describe('Beats from the start of the loop; 0 is the first beat')
 const percent = z.number().min(0).max(100)
 const colour = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'use #RRGGBB').transform((s) => s.toUpperCase())
+const amount = z.int().min(0).max(255).optional()
+const extra = z.strictObject({ white: amount, amber: amount, uv: amount }).optional()
+  .describe('White, amber and UV on top of the red, green and blue, 0 to 255 each, on lights that have such LEDs. One left out is off. For only UV, use #000000 with "uv"')
 const range = { from: beat, to: beat }
 
 const IntensityPoint = z.strictObject({ beat, percent })
-const ColourBlock = z.strictObject({ ...range, start: colour, end: colour }).describe('Fades from start to end; use the same colour twice for a solid block')
+const ColourBlock = z.strictObject({ ...range, start: colour, end: colour, startExtra: extra, endExtra: extra }).describe('Fades from start to end; use the same colour twice for a solid block')
 const StrobeBlock = z.strictObject({ ...range, start: percent, end: percent }).describe('Strobe speed in percent')
 const Movement = z.strictObject({
   ...range, shape: z.enum(MOVEMENT_SHAPES), reverse: z.boolean().optional(),
@@ -48,7 +52,9 @@ export const Autoloop = z.strictObject({
   slot: z.int().min(1).max(LOOP_SLOTS),
   name,
   lengthBeats: z.int().min(4).multipleOf(BEATS_PER_BAR).describe(`Length in beats, 4 per bar. SoundSwitch offers ${LOOP_BARS.join(', ')} bars, so ${LOOP_BARS.map((b) => b * BEATS_PER_BAR).join(', ')} beats; 64 is the usual choice`),
-  about: z.strictObject({ request: z.string().optional(), energy: z.enum(['low', 'mid', 'high', 'peak']).optional(), tags: z.array(z.string()).optional(),
+  about: z.strictObject({
+    note: z.string().optional().describe('What it is meant to achieve, how it should feel and when to use it: where the next round of changes starts from. Only for this app and agents; SoundSwitch never gets it. Leaving it out keeps the note there is; an empty text removes it'),
+    request: z.string().optional().describe('What the user asked for when it was made'), energy: z.enum(['low', 'mid', 'high', 'peak']).optional(), tags: z.array(z.string()).optional(),
     buttonColour: buttonColour.optional() }).optional(),
   main: z.strictObject({
     intensity: z.array(IntensityPoint).optional().describe('Level ramps between points; two points on the same beat make a jump'),
@@ -72,7 +78,7 @@ export const StaticLook = z.strictObject({
   about: z.strictObject({ ...Autoloop.shape.about.unwrap().shape, buttonMode: buttonMode.optional() }).optional(),
   fixtures: z.array(z.strictObject({
     fixture: z.string(),
-    intensity: percent.optional(), strobe: percent.optional(), colour: colour.optional(), position: z.string().optional(),
+    intensity: percent.optional(), strobe: percent.optional(), colour: colour.optional(), colourExtra: extra, position: z.string().optional(),
     attributes: z.record(z.string(), z.int().min(0).max(255)).optional().describe('Attribute name to DMX value'),
   })),
 })
@@ -108,7 +114,8 @@ export const Notes = z.strictObject({
   fixtures: z.record(z.string(), FixtureNote).describe('Fixture id to what is true for that one light only'),
   positions: z.record(z.string(), z.string()).describe('Position id to what it looks like in the room'),
   attributeCues: z.record(z.string(), z.string()).default({}).describe('Attribute cue id to what it looks like and when to use it'),
-  palette: z.array(z.strictObject({ name, colour })).default([]).describe("The user's own colours"),
+  palette: z.array(z.strictObject({ name, colour, extra })).default([]).describe("The user's own colours"),
+  eventColours: z.record(z.string(), colour).optional().describe('Position id, attribute cue id or movement shape to its colour on the timeline of this app. Never a colour of light'),
   fixtureOrder: z.array(z.string()).default([]).describe('Fixture ids in the order the app shows them; any others follow'),
   manualFixtures: z.array(z.strictObject({
     name, dmxStart: z.int().min(1).max(512),
@@ -124,11 +131,13 @@ export const VenueLists = z.object({
   attributeCues: z.array(z.strictObject({ id: guid, name, settings: z.array(Setting) })),
 })
 const note = z.string().optional().describe('What it looks like and when to use it; an empty text removes the note')
+const eventColour = colour.nullable().optional().describe('Its colour on the timeline of this app, which says what it is for: see "Colours on the timeline" in the soundswitch-project skill. Not a colour of light. null goes back to an automatic one')
 
 /** What an agent or the app may submit in one step. */
 export const Changes = z.strictObject({
-  positions: z.array(z.strictObject({ id: guid.optional().describe('Leave out to create a new one'), name: newName.optional(), aim: z.array(Aim).optional().describe('Pan and tilt in percent. A new position needs every moving head of each venue it is for; an edit only those that change'), note })).optional(),
-  attributeCues: z.array(z.strictObject({ id: guid.optional().describe('Leave out to create a new one'), name: newName.optional(), settings: z.array(Setting).optional().describe('The complete list; it replaces the old one'), note })).optional(),
+  positions: z.array(z.strictObject({ id: guid.optional().describe('Leave out to create a new one'), name: newName.optional(), aim: z.array(Aim).optional().describe('Pan and tilt in percent. A new position needs every moving head of each venue it is for; an edit only those that change'), note, colour: eventColour })).optional(),
+  attributeCues: z.array(z.strictObject({ id: guid.optional().describe('Leave out to create a new one'), name: newName.optional(), settings: z.array(Setting).optional().describe('The complete list; it replaces the old one'), note, colour: eventColour })).optional(),
+  movementColours: z.partialRecord(z.enum(MOVEMENT_SHAPES), colour.nullable()).optional().describe('The same for the shapes of movements'),
   replace: z.record(z.string(), z.string().nullable()).optional().describe('Swap every use of a position or attribute cue (id) for another of the same kind (id or name), or null to remove the uses. Needed before deleting one that is in use'),
   autoloops: z.array(z.strictObject({ ...Autoloop.shape, slot: Autoloop.shape.slot.optional(), bank: z.int().optional().describe('Bank for a new loop, or to move an existing one') })).optional(),
   staticLooks: z.array(z.strictObject({ ...StaticLook.shape, slot: StaticLook.shape.slot.optional() }).describe('In a project with several venues, a new look goes to the venue of its lights')).optional(),
@@ -136,7 +145,9 @@ export const Changes = z.strictObject({
   rename: z.record(z.string(), newName).optional().describe('Loop, look, position, attribute cue or group id to new name'),
   buttonColours: z.record(z.string(), buttonColour.nullable()).optional().describe('Loop or look id to the colour of its button, without sending the whole loop or look; null to stop setting it'),
   buttonModes: z.record(z.string(), buttonMode.nullable()).optional().describe('Static look id to the mode of its button, without sending the whole look; null to stop setting it'),
-  move: z.array(z.strictObject({ loop: z.string(), bank: z.int(), position: z.int().min(1).optional() })).optional(),
+  notesOn: z.record(z.string(), z.string()).optional().describe('Loop, look, position or attribute cue id to its note, without sending the rest. It replaces the note there is; an empty text removes it'),
+  move: z.array(z.strictObject({ loop: z.string(), bank: z.int(), position: z.int().min(1).optional() })).optional().describe('One after the other. To let two loops switch places, move each to the place of the other'),
+  moveLooks: z.array(z.strictObject({ look: z.string(), slot: z.int().min(1) })).optional().describe('The new slot of static looks, all at once: only the result has to fit. To let two looks switch places, give each the slot of the other'),
   banks: z.array(z.strictObject({ number: z.int(), name: newName })).optional().describe('Rename banks'),
   delete: z.array(z.string()).optional().describe('Loop, look, position, attribute cue or group ids. The lights of a deleted group stay; its tracks in loops go'),
   learned: z.record(z.string(), z.strictObject({ note: z.string().trim().min(1).optional().describe('True for this one light, such as where it stands. Added as a new line to its notes; nothing is replaced'), model: z.string().trim().min(1).optional().describe('True for every light of the same brand and model, such as what a gobo value shows. Added as a new line to the notes on the model'), manual: link.optional().describe('Web address of the manual whose DMX map matches the fixture, when the model has none yet'), mount: FixtureNote.shape.mount })).optional()
@@ -158,6 +169,8 @@ export interface Fixture {
   dmx: { start: number; channels: number }
   capabilities: { colour: 'rgb' | 'wheel' | 'none'; dimmer: boolean; strobe: boolean; position: boolean }
   wheelColours?: { name: string; colour: string }[]
+  /** White, amber and UV LEDs. They follow the colour. `name` is what the user or SoundSwitch calls the channel, which can tell that it does something else on this light. */
+  colourExtras?: { part: Part; name: string; channel: number }[]
   attributes: { name: string; channel: number }[]
   /** Only in a project with several venues: the one this light stands in. */
   venue?: string
@@ -171,7 +184,7 @@ export interface VenueName { id: string; name: string; lookSlots: number; tag?: 
 /** A group of lights, or a light with several parts. `members` are the fixtures and groups directly in it. */
 export interface FixtureGroup { id: string; name: string; venue?: string; members: string[] }
 export interface VenueInfo {
-  schema: 'venue/v2'
+  schema: 'venue/v3'
   id: string; name: string
   fixtures: Fixture[]
   positions: VenueLists['positions']

@@ -7,7 +7,7 @@ const STEPS = 16 // per bar
 
 /** A loop as a score: what every fixture does, bar by bar, so a designer can see whether the parts fit together. */
 export function cueSheet(p: Project, loop: Autoloop): string {
-  const bars = loop.lengthBeats / BEATS_PER_BAR, m = loop.main, out = [`${loop.name}  ${bars} bars (${loop.lengthBeats} beats)`]
+  const bars = loop.lengthBeats / BEATS_PER_BAR, m = loop.main, out = [`${loop.name}  ${bars} bars (${loop.lengthBeats} beats)`, ...(loop.about?.note ? [`Note: ${loop.about.note.replaceAll('\n', '; ')}`] : [])]
   const named = (list: { id: string; name: string }[], id?: string) => list.find((x) => x.id === id)?.name
   const parts = new Map<string, string[]>()
   let shown: string | undefined
@@ -21,7 +21,7 @@ export function cueSheet(p: Project, loop: Autoloop): string {
         const hits = levels.filter((l, i) => l > middle && (levels[i - 1] ?? low) <= middle).length
         if (high === 0) say.push('dark')
         else {
-          const colours = [...new Set(light.map((l) => l.colour))], a = light[0]!.colour, z = light.at(-1)!.colour
+          const colours = [...new Set(light.map((l) => l.said))], a = light[0]!.said, z = light.at(-1)!.said
           say.push(a === undefined && z === undefined ? 'no colour set' : colours.length === 1 ? a! : colours.length > 2 && !f.wheelColours ? `fade ${a ?? 'none'} to ${z ?? 'none'}` : colours.map((x) => x ?? 'none').join(' then '))
           say.push(high - low < 3 ? `${high}%` : hits > 1 ? `${hits} pulses ${low}-${high}%` : `${levels[0]}% to ${levels.at(-1)}% (${low}-${high})`)
         }

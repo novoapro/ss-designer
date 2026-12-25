@@ -43,11 +43,14 @@ export function setGroups(v: VenueInfo, groups: FixtureGroup[]): void {
 }
 
 /** What can have a track in a loop: a light, or a group. A group can do what any of its lights can. */
-export type Target = Pick<Fixture, 'id' | 'name' | 'capabilities' | 'wheelColours' | 'venue'> & { members?: Fixture[] }
+export type Target = Pick<Fixture, 'id' | 'name' | 'capabilities' | 'wheelColours' | 'colourExtras' | 'venue'> & { members?: Fixture[] }
+/** Whether a colour does anything on it. A light can have only white, amber or UV. */
+export const takesColour = (t: Pick<Fixture, 'capabilities' | 'colourExtras'>) => t.capabilities.colour !== 'none' || !!t.colourExtras?.length
 export function targetsOf(v: Rig): Target[] {
   const groups = (v.groups ?? []).map((g): Target => {
     const members = membersOf(v, g), can = members.map((f) => f.capabilities), some = (k: 'dimmer' | 'strobe' | 'position') => can.some((c) => c[k])
-    return { id: g.id, name: g.name, ...(g.venue ? { venue: g.venue } : {}), members, capabilities: { colour: can.some((c) => c.colour === 'rgb') ? 'rgb' : can.some((c) => c.colour === 'wheel') ? 'wheel' : 'none', dimmer: some('dimmer'), strobe: some('strobe'), position: some('position') } }
+    const parts = members.flatMap((f) => f.colourExtras ?? []).filter((x, i, l) => l.findIndex((y) => y.part === x.part) === i)
+    return { id: g.id, name: g.name, ...(parts.length ? { colourExtras: parts } : {}), ...(g.venue ? { venue: g.venue } : {}), members, capabilities: { colour: can.some((c) => c.colour === 'rgb') ? 'rgb' : can.some((c) => c.colour === 'wheel') ? 'wheel' : 'none', dimmer: some('dimmer'), strobe: some('strobe'), position: some('position') } }
   })
   if (!v.venues) return [...groups, ...v.fixtures]
   return venuesOf(v).flatMap(({ id }) => { const here = (x: Target) => (x.venue ?? id) === id; return [...groups.filter(here), ...v.fixtures.filter(here)] })

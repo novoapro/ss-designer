@@ -186,7 +186,7 @@ const tour: MadeFile = {
     {
       guid: BAR, name: 'Bar', profiles: [bar], tracks: [{ row: 2, name: 'Party Bar', tracks: [11, 12, 13] }],
       fixtures: [{ row: 11, name: 'Party Bar', profile: bar.guid, address: 0, cells: [{ row: 11, name: 'Mover' }, { row: 12, name: 'Par' }, { row: 13, name: 'MASTER' }] }],
-      looks: { 1: { name: 'Bar UV', colour: [{ key: deviceOf(12), argb: 0xff000000, extra: 0x00ff0000 }] } },
+      looks: { 1: { name: 'Bar UV', colour: [{ key: deviceOf(12), argb: 0xff000000, extra: 0x0000ff00 }] } },
     },
   ],
   positions: tourPositions, cues: tourCues,
@@ -201,7 +201,7 @@ function tourLoop(): Uint8Array {
   own(0, 3, { colours: [colour(0, 8, 3)] })
   own(0, 11, { colours: [colour(0, 4, 2)] })
   own(1, 2, { colours: [colour(0, 32, 6)] })
-  own(1, 12, { colours: [{ ...colour(0, 8, 4), fromExtra: 0x00ff0000, toExtra: 0x00ff0000 }] })
+  own(1, 12, { colours: [{ ...colour(0, 8, 4), fromExtra: 0x0000ff00, toExtra: 0x0000ff00 }] })
   return writeAutoloop(f)
 }
 export const tourFiles = (): Files => new Map([

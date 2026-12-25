@@ -1,6 +1,6 @@
 ---
 name: light-designer
-description: Design SoundSwitch autoloops, static looks, positions and attribute cues from a natural-language brief, such as a celebration, venue mood, colours, music style or song. Use whenever the user asks to create, restyle, improve or adapt a light show, loops, looks, head positions or effects ("a gold New Year's set", "make it calmer", "something for a techno night", "use the gobos more", "make the lights work together"), or to choose button colours or button modes ("which looks should be press or toggle").
+description: Design SoundSwitch autoloops, static looks, positions and attribute cues from a natural-language brief, such as a celebration, venue mood, colours, music style or song. Use whenever the user asks to create, restyle, improve or adapt a light show, loops, looks, head positions or effects ("a gold New Year's set", "make it calmer", "something for a techno night", "use the gobos more", "make the lights work together", "random colours every bar", "shuffle these"), or to choose button colours or button modes ("which looks should be press or toggle").
 ---
 
 # Light designer
@@ -15,32 +15,51 @@ You may create whatever the design needs: attribute cues, positions, loops, look
 
 | Read | When |
 |---|---|
+| [references/artistry.md](references/artistry.md) | **Before finding the idea.** Visual rules, darkness, forms, composing the picture, shaping a night |
 | [references/sync.md](references/sync.md) | **Before writing or restyling any loop.** Pulse shapes, chases, call and answer, mirrored heads, hand-overs, with the beats and JSON |
 | [references/rigs.md](references/rigs.md) | Before casting the fixtures: what each kind is good for, and how to use 1, 2, 3, 4 or many |
 | [references/music.md](references/music.md) | When the brief names a style, song or occasion, or needs a build, drop, breakdown or a whole set |
+| [references/random.md](references/random.md) | When something should be random, shuffled or unpredictable: colours, fades, levels, strobes, positions, or which light plays |
 
 ## Eight principles
 
-1. **One idea.** Say the loop in one sentence. An event that does not serve the sentence goes out.
+1. **One idea, one rule.** Say the loop in one sentence, and give it one visual rule it may not break, such as "the washes only ever answer". An event that does not serve them goes out.
 2. **The eye goes to the strongest contrast**: the brightest thing against dark, the one that moves among still ones, the odd colour. Decide where people look in each phrase, then make that the only strong contrast. Two at once cancel out.
 3. **Peaks are made by what came before.** Bright needs dark, fast needs slow, wide needs narrow. To make a moment bigger, first take something away before it.
 4. **Hold something back.** Write down what is saved for the peak (white, strobe, prism, full level, widest position, unison) and do not spend it earlier.
 5. **Light is a translation of the music, not a metronome.** Each layer follows a different part of it: the pulse follows the kick, accents the snare, movement the melody, colour the harmony and section. If everything follows the kick, nothing is musical.
 6. **Fixtures relate.** At every moment two groups are in unison, taking turns, answering, mirrored or in contrast, on purpose. Two groups that merely run at the same time look random.
-7. **Repeat, then change.** People must recognise a pattern before a change means anything. State it, repeat it, vary it, break it: 4 + 4 + 4 + 4 bars.
-8. **Darkness and stillness are material.** A resting fixture makes the working one stronger, and has somewhere to go next.
+7. **Repeat, then change.** People must recognise a pattern before a change means anything. State it, repeat it, vary it, break it. **Choose the form for the idea** (artistry.md): a new layer every 4 bars is only one of many, and gives every loop the same skeleton.
+8. **Darkness and stillness are material.** Decide what is dark before what is lit. A resting fixture makes the working one stronger, and has somewhere to go next. The usual failure is every group lit in every bar, the washes above all: rest them too.
 
 ## Steps
 
-1. **See what there is.** `./ssd describe`. The fixtures it lists are the whole rig; if it lists several venues, each venue is a rig of its own, and you design for the one the user means. Groups it lists were made by the user: they often are the casting already. The user's notes on them, and the project's `CLAUDE.md`, outrank this guide.
-2. **Read the brief**: occasion, mood, colours, music, how many loops and looks. Creative choices are yours: make them and say what you chose. Ask only when the answer is the user's to give, such as a couple's colours.
+1. **See what there is.** `./ssd describe`. The fixtures it lists are the whole rig; if it lists several venues, each venue is a rig of its own, and you design for the one the user means. Groups it lists were made by the user: they often are the casting already. The user's notes on them, and the project's `CLAUDE.md`, outrank this guide. **Turn every note into a design decision** (below).
+2. **Read the brief**, and when it is about something that exists, its note: that is the goal so far, and what the user says now corrects it. Occasion, mood, colours, music, how many loops and looks. Creative choices are yours: make them and say what you chose. Ask only when the answer is the user's to give, such as a couple's colours.
 3. **Cast the rig**: sort the fixtures into groups by ability and place, and give each group its job (below).
-4. **Find the idea** for each loop in one sentence, then write its score: who leads, supports and rests in each phrase, how the groups relate, and what is held back (below).
+4. **Find the idea** for each loop in one sentence, its visual rule and its form (artistry.md), then write its score: who leads, supports and rests in each phrase, how the groups relate, and what is held back (below).
 5. **Get the facts it needs** about the fixtures: notes, then the manual the user gave, then the web, then ask the user and wait (below).
 6. **Build the palette**: the positions and attribute cues the scores call for.
-7. **Write the loops**, and apply everything as one change set. Fill in `about` for each loop, give every loop and look a button colour, and every look a button mode (both below).
-8. **Check each loop** with `./ssd sheet <loop id>`, score it and improve it (below). Do not skip this: it is how you see the loop.
-9. **Tell the user** in plain words: what each loop looks like and when to use it, what you created, which fixture facts came from where and that you saved them, and what to check on the real lights.
+7. **Write the loops**, and apply everything as one change set. Fill in `about` for each loop and look, with a `note` that says what it is meant to achieve: the sentence from step 4, the moment it is for and what must stay. Give every new position and cue a note as well, and a timeline `colour` that says its role (peak, build, accent, groove, calm, base, texture, people or off; the table is in the `soundswitch-project` skill). Then look at the loop as the user will see it: the colours should tell its story, calm to peak, before anything is played. Give every loop and look a button colour, and every look a button mode (both below).
+8. **Check each loop** with `./ssd sheet <loop id>` and `scripts/tally.mjs`, score it and improve it (below). Do not skip this: it is how you see the loop.
+9. **Tell the user** in plain words: what each loop looks like and when to use it, what you created, how their notes shaped it, which fixture facts came from where and that you saved them, and what to check on the real lights.
+
+## Use the notes to the full
+
+The user writes notes in the app about models, single lights, positions and cues. They know the room and have seen the lights; you have not. Notes are the best design material there is, not only a list of limits. Before the first idea, read **all** of them and write this table for yourself, one row per light or model, position family and cue family:
+
+| Note says | So it is best at | So I will | Never |
+|---|---|---|---|
+| "Beautiful when the RGB modes are used tastefully" | Texture on the washes | Give the pattern its own phrase, alone, at a slow speed | Leave the washes on plain colour throughout, or run patterns throughout |
+| "Its output is a lot for my parties" | One short puff before beams | Use the low cue, once, off after 2 beats | Repeat it, or raise it |
+| "Over the bar, people stand there" | Slow and dim | Keep it for calm loops | Strobe or fast movement there |
+
+- **Praise is a brief.** What the user calls beautiful, special or "the main one" should be the star of at least one loop or phrase in a set.
+- **Every ability a note describes is used somewhere in the set, or left out for a reason you can give.** Not all in one loop: spread them, so each loop shows off something different.
+- **"Use when" and "save for" are instructions.** Follow them for positions and cues. A cue whose note names its partner is ended with that partner.
+- **A note beats a label, a name and an "assumed"** in `describe`. If two notes contradict each other, ask.
+- **Look for lights that were forgotten.** For every light, check that the starting cue and the positions you use reach it. A light added later is often missing from all of them: it keeps old gobos or points straight down. Make a new cue or position that includes it, or keep it dark, and tell the user.
+- **Gaps are worth a question.** If a light has no note and the design leans on it, ask what it looks like and what the user likes about it. Save the answer with `learned`.
 
 ## Know the fixtures: notes, then the manual, then the web, then ask
 
@@ -58,7 +77,7 @@ You may create whatever the design needs: attribute cues, positions, loops, look
    - Look also for what blocks what: a built-in program often ignores the colour or dimmer the loop sends.
    - Put only the make and model in a search, never the user's name, venue or project. A few good searches are enough; then go to step 4.
    - When a manual matches, save its address with `learned` under `manual`, if the model has none yet.
-4. **Ask the user, and wait for the answer** before building anything that depends on it.
+4. **Ask the user, and wait for the answer** before building anything that depends on it. If nobody can answer, build only what needs no unknown fact, and put the questions first in your report.
 
 **Never fill a gap with a guess**, not even one labelled "untested", and do not quietly leave a feature out because you could not find it.
 
@@ -98,7 +117,7 @@ Recipes with exact beats are in [references/sync.md](references/sync.md). The ru
 
 - **One clock, several speeds.** Give layers different periods that divide each other, so they always meet again on the big line: pulse 1 beat, accent 4, position 16, colour 32. All at one speed is a wall. Periods that do not divide the loop, such as 3 or 6 beats, break at the repeat.
 - **Changes land on lines**: small ones every 4 or 8 beats, big ones every 16 or 32. An event near a line but not on it looks like a mistake.
-- **Layers turn together at the big line.** At the main change, colour, position, effect and level all go at once. Between big lines change one layer only.
+- **Layers turn together at the big line.** At the main change, colour, position, effect and level all go at once; a movement shape waits until the heads have arrived. Between big lines change one layer only.
 - **Choose a relationship** for each pair of groups in each phrase, and write it in the score:
 
 | Relationship | Looks like | Use for |
@@ -113,21 +132,24 @@ Recipes with exact beats are in [references/sync.md](references/sync.md). The ru
 
 - **Tie groups by something shared.** Different in one property, equal in another: same colour in different rhythms, or same rhythm in different colours. Nothing shared is chaos. Everything shared is one big lamp.
 - **Keep a relationship for at least a phrase**, then change it. Alternate, then chase, then unison is a build without a single new colour.
+- **Travel first, then move. Never both at once.** A movement shape must not run while the heads change position. End the movement on or before the beat of the new position, let the heads arrive, then start the next movement: 1 beat later at the earliest, 2 after a wide swing. This holds at beat 0 too. Beats in sync.md.
 - **Movement needs a reason.** Heads take about a beat to travel, so either show the swing as part of the phrase or hide it: 0% on the last beat before the change, new position there, back up on the line. Fast movement, fast colour and fast pulses together cancel out: one fast, the others slow.
 - **Effects belong to a moment.** A gobo reads when the beam is slow or still. Prism turns one beam into many: open it at the peak. Set both back afterwards.
 - **Close the circle.** The last beat leads into beat 0: matching colour and level, or a deliberate hit. Set every attribute you use at beat 0, or it stays on from the previous pass.
 
 ## Write the score
 
-Before any JSON. Idea: *"the room breathes blue until the heads break it open"*, 16 bars. Held back: white, prism, width, unison.
+Before any JSON. Idea: *"one beam searches a dark room, and the room answers when it is found"*. Rule: the washes only ever answer. Form: long wait, 16 bars. Held back: white, prism, width, unison.
 
-| Bars | Base and pulse (washes) | Lead (heads) | Texture (effect light) | Relationship | Why |
-|---|---|---|---|---|---|
-| 1-4 | Deep blue, 4-beat breath | Rest at 0%, already aimed low and narrow | Rest | Left and right alternate | States the pattern |
-| 5-8 | Same | Cyan 40%, still, soft gobo | Rest | Contrast: washes breathe, heads hold | One new layer |
-| 9-12 | Blue to magenta, 2-beat pulse, down to 50% | 90%, open wide and high, slow movement | Rest | Heads mirror; washes answer | Big line: lead changes hands, colour, position and level turn together |
-| 13-15 | Magenta, every beat | White, prism, crossed | In | Unison | Everything held back arrives |
-| 16 | Fades to blue | 0%, back to low and narrow | Out | Hand-over to the washes | Leads into bar 1 |
+| Bars | Base and pulse (washes) | Lead (heads) | Texture (effect light) | Dark | Relationship | Why |
+|---|---|---|---|---|---|---|
+| 1-8 | Rest at 0%. One soft blue swell in bars 4 and 8 | Left head alone, cyan 60%, slow and low. The right one waits at 0% | Rest | Everything but one beam | Call and answer, far apart | One thing to look at, and a question |
+| 9-12 | Swells answer every 2 beats, blue, up to 50% | Both, mirrored, rising to 80%, drawing closer | Rest | The effect light; the room between swells | Same, twice as close | The answer comes nearer |
+| 12, last 2 beats | 0% | 0%, travelling to wide and high | Out | The whole room | None | The blink |
+| 13-15 | Magenta, every beat | White, prism, wide | In | Nothing | Unison | Found: everything held back arrives |
+| 16 | Out | Left head alone, back to cyan, low | Out | Everything but one beam | Hand-over | Leads into bar 1 |
+
+This is one form of many: do not copy it. Pick yours in artistry.md. Always fill in the "Dark" column.
 
 If two rows could swap places without anyone noticing, the loop has no direction: give it one.
 
@@ -171,7 +193,7 @@ Energy comes from level, density (how many groups work, how often things change)
 | low: dinner, first dance | 1 or 2 | Steady, 40 to 80% | 16 to 32 beat fades | One position or slow, small shapes (speed 10 to 25) | None |
 | mid: warm-up, pop | 2 or 3 | Gentle dips to 50 to 60% every 2 to 4 beats | 8 to 16 beat fades | New position every 16 beats, speed 30 to 50 | Slow gobo |
 | high: dance floor | 3, one resting | Beat pulses, 100 to 30% | Changes every 4 to 8 beats | New position every 8 beats, speed 50 to 75 | Strobe up to 4 beats at the end of a phrase, such as beats 28-32 or 60-64 |
-| peak: drop, midnight | All, for 4 to 8 bars at most | Beat pulses, 100 to 0 or 20%; half-beat pulses for up to 4 beats | Changes every 1 to 4 beats | New position every 4 beats, speed 70 to 100 | Strobe up to 8 beats, a smoke burst, gobo or prism changes |
+| peak: drop, midnight | All, for 4 to 8 bars at most | Beat pulses, 100 to 0 or 20%; half-beat pulses for up to 4 beats | Changes every 1 to 4 beats | New position every 4 beats without shapes, or one position held with a shape at speed 70 to 100 | Strobe up to 8 beats, a smoke burst, gobo or prism changes |
 
 The table gives the ceiling of a loop, not its every bar. Even a peak loop needs a quieter phrase, or its peak is only loud. Take the fastest value in one or two columns, not all of them.
 
@@ -193,6 +215,7 @@ Styles, builds and drops, songs and whole sets are in [references/music.md](refe
 ## Colour
 
 - **2 or 3 colours per loop**: a dominant one for the base (about two thirds of what is seen), a second for support, an accent for the lead. White is kept for hits.
+- **White, amber and UV LEDs**, where `describe` lists them, are colours of their own. The white LED is cleaner and brighter than mixed `#FFFFFF`: keep it for hits, or add a little (30 to 80) to wash a colour out to a pastel. Amber warms skin and gold, and makes candlelight that red and green cannot. UV looks dark by itself but makes white clothes and decoration glow: use it under blue or violet, or alone for a surprise. How to write them, and what to check first, is in the `soundswitch-project` skill.
 - **Neighbours** (blue, magenta) feel smooth; **opposites** (blue, orange) feel strong, best as base against lead. Two equally strong opposites on the same surface mix to a muddy white.
 - **Warm against cool gives depth**: a cool base with a warm lead, or the reverse, separates the layers.
 - **Colour is a structure marker.** One palette per section, changed at the big line. New colours every few beats are a rhythm effect: use them as one, at the peak.
@@ -219,8 +242,8 @@ The colour of a loop's or look's button, on screen and on the user's controller.
 Ask: **would the user want to let go of the button?**
 
 - **`toggle`**, on until pressed again: anything that stays a while. Scenes, colours, positions, gobos, a fixture's program or speed, a light switched off for part of the night.
-- **`press`**, on only while held: a hit, or anything that must not be left on by accident. Strobes, blinders, full white, smoke, a short blackout.
-- A blackout is `press` for a drop and `toggle` for a speech or a break. Go by its name and request; if neither says, choose `press`, because letting go always brings the light back.
+- **`press`**, on only while held: a hit, or anything that must not be left on by accident. Strobes, blinders, full white, smoke, a blackout named as a short hold.
+- A blackout is `toggle`, unless its name or the request says it is a short one to hold through a drop: then `press`.
 - A name that says how to use it decides, such as "hold" or "flash" for `press`.
 - Looks of one family get the same mode, or the user has to remember which is which.
 - Tell the user in one line which looks are `press`.
@@ -229,15 +252,29 @@ Ask: **would the user want to let go of the button?**
 
 `./ssd sheet <loop id>` shows what every fixture does in each bar. Read it as someone standing in the room, and answer each question with the bars that prove it:
 
-1. **Idea**: can you say it from the sheet alone?
+1. **Idea**: can you say it, and its rule, from the sheet alone? Is the rule kept?
 2. **Lead**: in each phrase, who is it? If two groups qualify, lower one.
 3. **Relationship**: name it for each phrase. "They are all on" is not one.
 4. **Lines**: do the big changes fall on the same bar in every group? "Something changes at bar" should list mostly phrase lines. If it lists nearly every bar, there is no pattern to recognise: merge changes.
 5. **Contrast**: which bar is the peak, and what is lower, slower, narrower or darker just before it?
 6. **Held back**: does each saved thing appear first at the peak?
-7. **Rest**: does every group rest or hold still somewhere? Is one dark or identical to its twin throughout without a reason?
+7. **Rest**: does every group go dark for a phrase somewhere? Read it from the tally, not from memory. Is one dark or identical to its twin throughout without a reason?
 8. **Seam**: does the last bar lead into the first? Is any effect left on?
 9. **Safety**: flashes per second in the room, smoke off, beams out of eyes, the user's notes followed.
+
+10. **Heads**: does every movement end before a new position, and start only after the heads arrive? `MUST FIX` in the tally names each one that does not.
+11. **Notes**: does each light do what its notes say it is best at, and does every cue and position reach every light that is lit?
+
+**Count it.** The eye forgives too much in a table, so measure. The script is in this skill's folder, and takes the groups you cast:
+
+```bash
+./ssd show my-loop > "$TMPDIR/my-loop.json"
+node .claude/skills/light-designer/scripts/tally.mjs heads=fx-1,fx-2 washes=fx-3,fx-4 laser=fx-5 -- "$TMPDIR/my-loop.json"
+```
+
+It shows the level of each group per bar, how many groups are lit, how long each rests, how long the room is dark, and `LOOK:` where a loop leaves the budget in artistry.md. Fix each one, or name the visual rule that asks for it. For several loops, give all the files at once: it also lists loops with the **same form**. Redo those until the set has different skeletons, not only different colours.
+
+Apart from that heads check, the tally reads intensity only. **White hits, strobes and patterns started by cues are not in its flash count: add them yourself.** A light whose notes say it has no dimmer may stay lit where the tally shows dark: check how its cues or colour switch it off.
 
 **What the sheet cannot show:** it counts pulses per bar but not on which beats they fall, and it leaves out `reverse`. Twins that alternate on different beats, or mirror each other, can therefore be listed as doing "exactly the same". Do not undo good work because of that line: confirm the beats and `reverse` with `./ssd show <loop id>`. The same goes for questions 3 and 9: groups that hit on different half beats add up.
 
@@ -250,8 +287,9 @@ What usually goes wrong:
 | Messy | Several leads, or unrelated rhythms | One lead; periods that divide each other |
 | Flat | All at the same level from start to end | Lower the support; empty the bar before the big line |
 | Tiring | Everything pulses on every beat | Pulse on one group; let the others hold or breathe |
-| Random | A change nearly every bar | Hold for a phrase, then change several layers at once |
+| Random, and nobody asked for it | A change nearly every bar | Hold for a phrase, then change several layers at once. Wanted: random.md |
 | Small | Twins do the same all the time | Alternate, mirror or chase; save unison |
+| Like the last one | Same form, same pulse, new colours | Another visual rule and form (artistry.md) |
 | Cheap | Rainbow colours, constant strobe, effects always on | Two colours; effects only in their phrase |
 
 ## Changing existing work

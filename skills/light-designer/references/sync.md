@@ -82,8 +82,8 @@ Two groups share a bar or two, and leave each other room.
 
 ```json
 "tracks": [
-  { "fixture": "A", "movements": [ { "from": 0, "to": 32, "shape": "circle", "speed": { "start": 30, "end": 30 }, "size": { "start": 40, "end": 40 } } ] },
-  { "fixture": "B", "movements": [ { "from": 0, "to": 32, "shape": "circle", "reverse": true, "speed": { "start": 30, "end": 30 }, "size": { "start": 40, "end": 40 } } ] }
+  { "fixture": "A", "movements": [ { "from": 2, "to": 32, "shape": "circle", "speed": { "start": 30, "end": 30 }, "size": { "start": 40, "end": 40 } } ] },
+  { "fixture": "B", "movements": [ { "from": 2, "to": 32, "shape": "circle", "reverse": true, "speed": { "start": 30, "end": 30 }, "size": { "start": 40, "end": 40 } } ] }
 ]
 ```
 
@@ -93,6 +93,17 @@ Two groups share a bar or two, and leave each other room.
 - `sheet` does not print `reverse` and may call the pair identical: check it with `./ssd show`. Ask the user to check it on the real lights, or in the app's preview.
 - **A shape runs at its own speed and is not promised to meet the beat.** Movement that must land on a beat is a change of position. Use shapes for flow between those.
 - Let `size` or `speed` grow from `start` to `end` through a phrase: tension without a new event.
+
+**Position, then movement: one after the other.** A shape is drawn around the position, so running it while the position changes blurs both. Going to a new picture at beat 32:
+
+| Beats | Heads |
+|---|---|
+| 2-31 | Shape around the first position. The movement ends at 31 or earlier |
+| 31 | New position. No movement on any head, on `main` or on a track. Dark, if the travel should not be seen |
+| 32 | Arrived: the picture stands still, a moment worth seeing |
+| 33 | The next movement starts |
+
+Leave at least 1 beat between a position and the movement after it, 2 for a wide swing. At beat 0 the heads may come from another loop, so start the first movement at beat 1 or 2. When positions follow each other every 2 or 4 beats, use no shapes there: the changes are the movement.
 
 **Heads one after the other.** Positions reach all heads at once, but a position in which only one head has moved makes only that one travel. Make the steps between two pictures: both low, A high, both high. Placed 2 or 4 beats apart, the heads follow each other. Four heads need three steps in between: use it for one special change.
 
@@ -111,7 +122,7 @@ Over the last 2 to 4 beats of a phrase the old lead falls to support level, and 
 
 ## Building with relationships alone
 
-The same two colours throughout, over 16 bars:
+The same two colours throughout, over 16 bars. This is the "one thing added" form; [artistry.md](artistry.md) has others:
 
 | Bars | Washes | Heads | Room gets |
 |---|---|---|---|

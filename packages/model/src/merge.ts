@@ -167,7 +167,7 @@ export function mergeProjects(base: Project, mine: Project, theirs: Project, cho
     const aim = p.aim.filter((a) => movers.some((f) => f.id === a.fixture))
     return { ...p, aim: [...aim, ...added.map((f) => known?.aim.find((a) => a.fixture === f.id) ?? { fixture: f.id, pan: 50, tilt: 50 })] }
   }
-  const noteOf = { positions: { ...mine.notes.positions }, attributeCues: { ...mine.notes.attributeCues } }
+  const noteOf = { positions: { ...mine.notes.positions }, attributeCues: { ...mine.notes.attributeCues }, ...(mine.notes.eventColours ? { eventColours: { ...mine.notes.eventColours } } : {}) }
   const shared = <T extends Shared>(type: 'position' | 'attribute cue', key: 'positions' | 'attributeCues', lists: [T[], T[], T[]], body: (x: T) => unknown, parts: Parts<T>, fits: (x: T) => T): T[] => {
     const [b, m, t] = lists.map((l) => by(l, (x) => x.id)) as [Map<string | number, T>, Map<string | number, T>, Map<string | number, T>]
     return [...new Set([...t.keys(), ...m.keys()])].flatMap((id) => {
@@ -177,6 +177,7 @@ export function mergeProjects(base: Project, mine: Project, theirs: Project, cho
         const next = randomUUID().toUpperCase()
         out.push({ ...fits(r.copy), id: next, name: copyName(r.copy.name) })
         if (noteOf[key][id]) noteOf[key][next] = noteOf[key][id]
+        if (noteOf.eventColours?.[id]) noteOf.eventColours[next] = noteOf.eventColours[id]
       }
       return out
     })
@@ -190,7 +191,7 @@ export function mergeProjects(base: Project, mine: Project, theirs: Project, cho
   const slotted = <T extends Item>(type: 'autoloop' | 'static look', max: number, lists: [T[], T[], T[]], body: (x: T) => unknown, parts: Parts<T>, fits: (x: T) => T): T[] => {
     const [base, mine, theirs] = lists, m = pairUp(base, mine, body), t = pairUp(base, theirs, body), slots = new Set(theirs.map((x) => x.slot))
     const inMine = new Map(mine.flatMap((x) => (m.has(x.id) ? [[m.get(x.id)!, x] as const] : []))), inTheirs = new Map(theirs.flatMap((x) => (t.has(x.id) ? [[t.get(x.id)!, x] as const] : [])))
-    const out: T[] = [], extra: { item: T; copyOf?: string }[] = []
+    const out: T[] = [], extra: { item: T; copyOf?: string }[] = [], moved = new Map<T, number>()
     const add = (x: T) => { out.push(x); taken.add(x.id) }
     const created = theirs.filter((x) => !t.has(x.id))
     for (const x of created) add(x)
@@ -206,10 +207,23 @@ export function mergeProjects(base: Project, mine: Project, theirs: Project, cho
       else if (r.main) {
         // SoundSwitch's own id and slot are used wherever it has the item, so its hidden data is found again when exporting.
         const { id, slot } = there!, about = x?.about && !r.copy ? { about: x.about } : {}
-        add({ ...(r.from === 'mine' ? fits(r.main) : r.main), id, slot, ...about }); was.set(b.id, id)
+        const next = { ...(r.from === 'mine' ? fits(r.main) : r.main), id, slot, ...about }
+        add(next); was.set(b.id, id)
+        if (type === 'static look' && x && x.slot !== b.slot && slot === b.slot && x.slot <= max) moved.set(next, x.slot)
         if (x && !r.copy) ids.set(x.id, id)
       }
       if (r.copy) extra.push({ item: r.copy, copyOf: there!.id })
+    }
+    if (type === 'static look') {
+      // The place of a look is its slot. One moved only here keeps its new one, unless something in SoundSwitch is there now.
+      const used = new Set(out.filter((x) => !moved.has(x)).map((x) => x.slot)), late: T[] = []
+      for (const [x, slot] of moved) if (used.has(slot)) late.push(x); else used.add(x.slot = slot)
+      for (const x of late) {
+        if (used.has(x.slot)) x.slot = Array.from({ length: max }, (_, i) => i + 1).find((s) => !used.has(s))!
+        used.add(x.slot)
+        notes.push(`"${x.name}" was placed in slot ${x.slot}, because the slot you moved it to is used in SoundSwitch now`)
+      }
+      slots.clear()
     }
     for (const { item, copyOf } of extra) {
       const used = new Set(out.map((x) => x.slot)), free = !used.has(item.slot) && !slots.has(item.slot) ? item.slot : Array.from({ length: max }, (_, i) => i + 1).find((s) => !used.has(s) && !extra.some((e) => e.item !== item && e.item.slot === s)) ?? Array.from({ length: max }, (_, i) => i + 1).find((s) => !used.has(s))

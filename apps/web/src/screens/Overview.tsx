@@ -1,3 +1,5 @@
+import { PART_NAMES } from '../../../../packages/model/src/extra.ts'
+import { takesColour } from '../../../../packages/model/src/rig.ts'
 import { useState, type CSSProperties, type DragEvent } from 'react'
 import { inOrder, type Loaded, type Notes } from '../api'
 import { groupsOf } from '../../../../packages/model/src/rig.ts'
@@ -60,13 +62,13 @@ export function Overview({ id: projectId, project, whole, save, loaded }: Screen
   const [aimed, setAimed] = useState('')
   const setup = f?.capabilities.position ? headSetup(venue, notes, f.id) : undefined
   const pose = f && headPose({ venue, notes }, f.id, venue.positions.find((p) => p.id === aimed)?.aim.find((a) => a.fixture === f.id))
-  const sample = (x: (typeof venue.fixtures)[number]) => ({ pose: headPose({ venue, notes }, x.id), level: 85, colour: x.capabilities.colour === 'none' ? undefined : '#F2D59B' })
+  const sample = (x: (typeof venue.fixtures)[number]) => ({ pose: headPose({ venue, notes }, x.id), level: 85, colour: !takesColour(x) ? undefined : '#F2D59B' })
   /** Parts of one light share its channels, so they are one block on the map. */
   const blocks = venue.fixtures.filter((x, i, l) => l.findIndex((o) => o.dmx.start === x.dmx.start && o.profile === x.profile) === i).sort((a, b) => a.dmx.start - b.dmx.start)
   const partsOf = (x: (typeof venue.fixtures)[number]) => venue.fixtures.filter((o) => o.dmx.start === x.dmx.start && o.profile === x.profile)
-  const able = ({ capabilities: c }: (typeof venue.fixtures)[number]) => [c.colour === 'rgb' && 'any colour', c.colour === 'wheel' && 'colour wheel', c.dimmer && 'intensity', c.strobe && 'strobe', c.position && 'moves'].filter(Boolean).join(', ') || 'on and off'
+  const able = ({ capabilities: c, colourExtras }: (typeof venue.fixtures)[number]) => [c.colour === 'rgb' && 'any colour', c.colour === 'wheel' && 'colour wheel', ...(colourExtras ?? []).map((x) => PART_NAMES[x.part]), c.dimmer && 'intensity', c.strobe && 'strobe', c.position && 'moves'].filter(Boolean).join(', ') || 'on and off'
   return (
-    <Page title="Venue" note={`${venue.name}, ${venue.fixtures.length} fixtures. Drag them into the order you want to see everywhere`} actions={<button className="primary" disabled={!dirty || adding} onClick={() => save({ notes })}>Save notes</button>}
+    <Page title="Venue" note={`${venue.name}, ${venue.fixtures.length} fixtures. Drag them into the order you want to see everywhere`} actions={<button className="primary" disabled={!dirty || adding} onClick={() => save({ notes })}>Save</button>}
       side={f && n && m && key !== undefined && <section className="panel" aria-label={fixtureLabel(f, notes)} key={f.id}>
         <header><h2>{fixtureLabel(f, notes)}</h2><small>DMX {dmxRange(f)}</small></header>
         {(groupsOf(venue, f.id).length > 0 || f.controlGroup) && <p className="muted">{[groupsOf(venue, f.id).length > 0 && `In ${groupsOf(venue, f.id).map((g) => g.name).join(', in ')}`, f.controlGroup && `Control group ${f.controlGroup}`].filter(Boolean).join('. ')}</p>}

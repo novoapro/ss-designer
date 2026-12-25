@@ -14,7 +14,7 @@ import { modelKey } from './fixture-type.ts'
 import { aligned, fixtureChanges, mergeProjects, sameShow, type Choice, type MergeConflict } from './merge.ts'
 import { MANUALS, storeManual } from './manuals.ts'
 import { installKit, kitStatus, provide, type KitStatus } from './kit.ts'
-import { Autoloop, Banks, jsonSchemas, Notes, StaticLook, VenueLists, type Changes, type Project, type VenueInfo } from './schema.ts'
+import { MOVEMENT_SHAPES, Autoloop, Banks, jsonSchemas, Notes, StaticLook, VenueLists, type Changes, type Project, type VenueInfo } from './schema.ts'
 import { dropEmpty, readSource, mismatch, writeProject, type ExportResult, type Files, type Source, summarise } from './translate.ts'
 import { upgraded } from './upgrade.ts'
 import { validateProject, type Issue } from './validate.ts'
@@ -182,8 +182,29 @@ export class Workspace {
   }
 
   /** Makes a complete SoundSwitch project next to or away from the original, and opens that. Work done here on the original is not copied. */
-  copy(path: string, to: string): string {
-    const from = this.soundSwitchFolder(path), wanted = folderAt(to), dest = /\.ssproj$/i.test(wanted) ? wanted : `${wanted}.ssproj`, parent = dirname(dest)
+  copy(path: string, to: string): string { return this.open(this.duplicate(this.soundSwitchFolder(path), to)) }
+
+  /**
+   * Makes a separate SoundSwitch project with everything as it is here now, also what was not exported yet. Tracks, videos and settings come
+   * from the project this one lives in. That one, and what is known about its last export, stay as they are, so it is no more in sync than before.
+   */
+  exportCopy(id: string, to: string): { path: string; note?: string } {
+    return this.alone(id, () => {
+      const { files, project } = this.export(id)
+      let note: string | undefined
+      const path = this.duplicate(this.needTarget(id), to, (made, spare) => {
+        const paint = planButtons(made, this.source(id).venue.guid, wantedButtons(project), this.info(id).buttons)
+        overwrite(made, files, spare)
+        paintButtons(made, paint, spare)
+        note = paint.problem
+      })
+      return { path, ...(note ? { note } : {}) }
+    })
+  }
+
+  /** Copies a SoundSwitch project without this app's folder. `change` may work on the copy before it appears under its name; `spare` is thrown away. */
+  private duplicate(from: string, to: string, change?: (made: string, spare: string) => void): string {
+    const wanted = folderAt(to), dest = /\.ssproj$/i.test(wanted) ? wanted : `${wanted}.ssproj`, parent = dirname(dest)
     if (!existsSync(parent)) throw new NotFoundError(`There is no folder ${parent}.`)
     if (existsSync(dest)) throw new Error(`${dest} already exists. Choose another name for the copy.`)
     if ((realpathSync(parent) + sep).startsWith(from + sep)) throw new Error('A copy cannot be kept inside the original.')
@@ -191,9 +212,10 @@ export class Workspace {
     try {
       cpSync(from, made, { ...COPY, filter: (at) => at !== join(from, INSIDE) })
       if (!sameFiles(readFolder(from, INSIDE), readFolder(made))) throw new Error('The copy does not match the original. SoundSwitch may be saving right now; try again.')
+      change?.(made, join(tmp, 'spare'))
       renameSync(made, dest)
     } finally { rmSync(tmp, { recursive: true, force: true }) }
-    return this.open(dest)
+    return dest
   }
 
   /** What a SoundSwitch project is, for choosing one. Reads the venue and the lists only, so it is quick. */
@@ -310,10 +332,10 @@ export class Workspace {
   private buttons(id: string, p: Project) { return planButtons(this.needTarget(id), this.source(id).venue.guid, wantedButtons(p), this.info(id).buttons) }
 
   /** The button colour of each loop and look and the button mode of each look, by id: as chosen here, else as in SoundSwitch. */
-  shownButtons(id: string) {
+  shownButtons(id: string, p = this.load(id)) {
     let path: string | undefined
     try { path = this.needTarget(id) } catch { /* no SoundSwitch project beside it: only what was chosen here shows */ }
-    return shownButtons(this.load(id), path, this.source(id).venue.guid, this.info(id).buttons)
+    return shownButtons(p, path, this.source(id).venue.guid, this.info(id).buttons)
   }
 
   /** Overwrites the SoundSwitch project with this one. The readable files stay, and the old SoundSwitch files go to backups/. */
@@ -386,7 +408,7 @@ export class Workspace {
   private known(id: string): Known | undefined {
     try {
       const v = JSON.parse(readFileSync(this.dir(id, 'project/venue.json'), 'utf8')) as VenueInfo
-      return v.schema === 'venue/v2' ? { id: v.id, ...(v.venues ? { venues: v.venues } : {}) } : undefined
+      return (v.schema as string) !== 'venue/v1' ? { id: v.id, ...(v.venues ? { venues: v.venues } : {}) } : undefined
     } catch { return undefined } // damaged: reading the project itself says how
   }
   source(id: string): Source {
@@ -511,10 +533,10 @@ export class Workspace {
     if (options.revision !== undefined && options.revision !== this.revision(id)) throw new ConflictError('The project changed since you opened it. Reload and try again.')
     const last = this.changeSets(id).at(-1)
     if (source === 'agent' && last?.source !== 'agent') throw new Error('Start a change set first: ssd begin "<the request>"')
-    const current = this.load(id), next = applyChanges(current, changes, this.nextRow(id))
+    const current = this.load(id), next = applyChanges(current, changes, this.nextRow(id)), carried = this.carryButtons(id, current, next, changes)
     const issues = this.check(id, next)
     if (issues.some((i) => i.level === 'error')) throw new InvalidError('Nothing was changed because the result has errors.', issues)
-    const info = this.info(id), again = Object.keys(changes.buttonColours ?? {}), modes = Object.keys(changes.buttonModes ?? {})
+    const info = this.info(id), again = [...Object.keys(changes.buttonColours ?? {}), ...carried.colours], modes = [...Object.keys(changes.buttonModes ?? {}), ...carried.modes]
     if (again.length + modes.length && info.buttons) writeFileSync(this.dir(id, 'info.json'), json({ ...info, buttons: forgetButtons(next, again, info.buttons, modes) }))
     if (source === 'app') {
       const [first, ...more] = diffProjects(current, next)
@@ -524,6 +546,20 @@ export class Workspace {
     }
     this.swap(id, (dir) => this.writeProjectDir(dir, next))
     return issues
+  }
+
+  /** SoundSwitch keeps a look's button by slot. A look that moves takes along the colour and mode it only had there, or a toggle could turn into a press unnoticed. */
+  private carryButtons(id: string, from: Project, to: Project, changes: Changes) {
+    const out = { colours: [] as string[], modes: [] as string[] }
+    const moved = to.staticLooks.filter((l) => { const old = from.staticLooks.find((x) => x.id === l.id); return old && old.slot !== l.slot })
+    if (!moved.length) return out
+    const was = this.shownButtons(id, from), now = this.shownButtons(id, to), sent = (l: { id: string }) => changes.staticLooks?.some((x) => x.id === l.id)
+    for (const l of moved) {
+      const colour = was.colours[l.id], mode = was.modes[l.id]!
+      if (colour && colour !== now.colours[l.id] && !sent(l) && changes.buttonColours?.[l.id] === undefined) { l.about = { ...l.about, buttonColour: colour.toUpperCase() }; out.colours.push(l.id) }
+      if (mode !== now.modes[l.id] && !sent(l) && changes.buttonModes?.[l.id] === undefined) { l.about = { ...l.about, buttonMode: mode }; out.modes.push(l.id) }
+    }
+    return out
   }
 
   private swap(id: string, write: (dir: string) => void) {
@@ -579,7 +615,7 @@ const folderAt = (path: string) => resolve(path.trim().replace(/^~(?=\/|$)/, hom
 function withNotes(p: Project, mine: Project): Project {
   const keep = <T>(notes: Record<string, T>, items: { id: string }[]) => Object.fromEntries(Object.entries(notes).filter(([id]) => items.some((x) => x.id === id)))
   const { venue, notes: n } = p
-  return { ...p, notes: { ...n, models: keep(mine.notes.models, venue.fixtures.map((f) => ({ id: modelKey(f) }))), fixtures: keep(n.fixtures, venue.fixtures), positions: keep(n.positions, venue.positions), attributeCues: keep(n.attributeCues, venue.attributeCues) } }
+  return { ...p, notes: { ...n, models: keep(mine.notes.models, venue.fixtures.map((f) => ({ id: modelKey(f) }))), fixtures: keep(n.fixtures, venue.fixtures), positions: keep(n.positions, venue.positions), attributeCues: keep(n.attributeCues, venue.attributeCues), ...(n.eventColours ? { eventColours: Object.fromEntries(Object.entries(n.eventColours).filter(([id]) => (MOVEMENT_SHAPES as readonly string[]).includes(id) || [...venue.positions, ...venue.attributeCues].some((x) => x.id === id))) } : {}) } }
 }
 
 export { writeFolder }

@@ -9,7 +9,7 @@ const WRONG_GUID = '2979B4E8-CE7C-4151-8BBE-716A8DD523FD', WRONG_BYTES = Buffer.
 export interface IntensityPoint { tick: number; tick2: number; value: number; flag: number }
 export interface Range { start: number; end: number }
 /** Colours are u32 0xAARRGGBB (bytes B,G,R,A in the file). */
-export interface ColourBlock extends Range { from: number; to: number; /** Channels RGB has no room for, such as UV, on lights that have them. */ fromExtra?: number; toExtra?: number }
+export interface ColourBlock extends Range { from: number; to: number; /** 0xAAWWUU00: amber, white and UV, on lights that have them. */ fromExtra?: number; toExtra?: number }
 export interface Placement { tick: number; index: number }
 export interface StrobeBlock extends Range { a: number; b: number; from: number; to: number }
 /** A built-in movement shape. params = [speed start, speed end, size start, size end]. Shape -1: none stored, so it does nothing. */

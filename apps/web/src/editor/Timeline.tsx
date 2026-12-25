@@ -1,9 +1,13 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent as RPointer } from 'react'
 import type { Fixture, Project } from '../api'
-import { groupsOf, type Branch } from '../../../../packages/model/src/rig.ts'
+import { PARTS } from '../../../../packages/model/src/extra.ts'
+import { groupsOf, takesColour, type Branch } from '../../../../packages/model/src/rig.ts'
+import { flashesOf, flashesPerDash, flashRate } from '../../../../packages/model/src/strobe.ts'
 import { dmxRange, fixtureLabel, Icon } from '../ui'
-import { barBeat, endOf, isBlock, label, laneItems, moveItems, resizeItem, startOf, TITLES, type Ev, type Item, type Kind } from './model'
-import { useBeat, type Playhead } from './playhead'
+import { barBeat, isMark, endOf, isBlock, label, laneItems, moveItems, resizeItem, startOf, TITLES, type Ev, type Item, type Kind, type Mark } from './model'
+import { KINDS } from './Filter'
+import { codeOf, fade, tone, toneKey } from '../marks'
+import { useBeat, useBpm, type Playhead } from './playhead'
 
 /** Where beat 0 sits: the track names plus a small gap, so events on the first beat are fully visible. */
 export const HEAD = 190
@@ -11,8 +15,10 @@ const GAP = 8
 export const DRAG_TYPE = 'application/x-ssd-event'
 export interface Dropped { kind: Kind; ev: Ev }
 interface Props {
-  project: Project; items: Item[]; tree: Branch[]; /** The tracks on the screen; the others keep what they have. */ owners: ReadonlySet<string>; /** Which tracks were opened or closed by hand. */ toggled: Record<string, boolean>; length: number; selected: Set<number>; snap: number; zoom: number; playhead: Playhead; scroll: { left: number; top: number }
+  project: Project; items: Item[]; /** What to point out; the rest steps back. */ lit: Mark | undefined; /** Kinds of events that are not shown. */ away: ReadonlySet<Kind>; tree: Branch[]; /** The tracks on the screen; the others keep what they have. */ owners: ReadonlySet<string>; /** Whether an event is on the screen: not when only hidden lights would do something. */ isShown: (item: Item) => boolean; /** Which tracks were opened or closed by hand. */ toggled: Record<string, boolean>; length: number; selected: Set<number>; snap: number; zoom: number; playhead: Playhead; scroll: { left: number; top: number }
   onSelect: (ids: Set<number>) => void
+  /** One event was clicked, not dragged, or opened with Enter. */
+  onOpen: (item: Item) => void
   onCommit: (items: Item[]) => void
   onAdd: (owner: string, kind: Kind, beat: number, ev?: Ev) => void
   onZoom: (zoom: number) => void
@@ -23,18 +29,18 @@ interface Group { id: string; title: string; note: string; kinds: Kind[]; parent
 const EDGE = 7
 const NEAR = 6
 
-export function Timeline({ project, tree, owners, toggled: kept, items, length, selected, snap, zoom, playhead, scroll, onSelect, onCommit, onAdd, onZoom }: Props) {
+export function Timeline({ project, lit: asked, away: noKinds, tree, owners, isShown, toggled: kept, items, length, selected, snap, zoom, playhead, scroll, onSelect, onOpen, onCommit, onAdd, onZoom }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(900)
+  const [width, setWidth] = useState(900), bpm = useBpm(playhead)
   const [live, setLive] = useState<Item[]>()
   const [guide, setGuide] = useState<number>()
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number }>()
   const [toggled, setToggled] = useState(kept)
-  const shown = live ?? items
+  const all = live ?? items, shown = all.filter(isShown), lit = asked && shown.some((i) => isMark(i, asked)) ? asked : undefined
   const ppb = Math.max(0.5, (width - HEAD - 24) / length) * zoom, maxZoom = Math.max(16, length / 4)
 
   const groups = useMemo<Group[]>(() => {
-    const group = ({ target: f, inside }: Branch): Group => ({ id: f.id, title: f.members ? f.name : fixtureLabel(f as Fixture, project.notes), note: f.members ? `group of ${f.members.length}` : `DMX ${dmxRange(f as Fixture)}`, parents: groupsOf(project.venue, f.id).map((g) => g.id), inside: inside.map(group), kinds: [...(f.capabilities.dimmer ? ['active', 'intensity'] as const : []), ...(f.capabilities.colour !== 'none' ? ['colour'] as const : []), ...(f.capabilities.position ? ['movements'] as const : [])] })
+    const group = ({ target: f, inside }: Branch): Group => ({ id: f.id, title: f.members ? f.name : fixtureLabel(f as Fixture, project.notes), note: f.members ? `group of ${f.members.length}` : `DMX ${dmxRange(f as Fixture)}`, parents: groupsOf(project.venue, f.id).map((g) => g.id), inside: inside.map(group), kinds: [...(f.capabilities.dimmer ? ['active', 'intensity'] as const : []), ...(takesColour(f) ? ['colour'] as const : []), ...(f.capabilities.position ? ['movements'] as const : [])] })
     return [{ id: 'main', inside: [], title: 'Main track', note: 'all fixtures', kinds: ['intensity', 'colour', 'strobe', 'positions', 'movements', 'cues'] }, ...tree.map(group)]
   }, [project, tree])
 
@@ -77,13 +83,22 @@ export function Timeline({ project, tree, owners, toggled: kept, items, length, 
     if (x > el.scrollLeft + el.clientWidth - 20 || x < el.scrollLeft + HEAD) el.scrollLeft = x - HEAD - 20
   }), [playhead, ppb])
 
+  // Zoomed in or scrolled away, the first place found may be out of sight.
+  useEffect(() => {
+    const el = scroller.current!, found = [...el.querySelectorAll<HTMLElement>('.lit')], r = el.getBoundingClientRect()
+    const seen = (b: DOMRect) => b.right > r.left + HEAD && b.left < r.right && b.bottom > r.top + 26 && b.top < r.bottom
+    if (!found.length || found.some((x) => seen(x.getBoundingClientRect()))) return
+    const b = found[0]!.getBoundingClientRect()
+    el.scrollTo({ left: el.scrollLeft + b.left - r.left - HEAD - 60, top: b.top < r.top + 26 || b.bottom > r.bottom ? el.scrollTop + b.top - r.top - r.height / 2 : el.scrollTop })
+  }, [asked])
+
   const beatAt = (clientX: number) => { const el = scroller.current!; return (clientX - el.getBoundingClientRect().left + el.scrollLeft - HEAD) / ppb }
   /** Nearest visible event edge or playhead within a few pixels, otherwise the grid. Alt turns snapping off. */
   const snapTo = (beat: number, skip: Set<number>, off: boolean): { beat: number; guide?: number } => {
     if (off || !snap) return { beat }
     const el = scroller.current!, lo = el.scrollLeft / ppb, hi = (el.scrollLeft + el.clientWidth - HEAD) / ppb
     let best: number | undefined
-    for (const t of [playhead.beat, ...items.flatMap((i) => (skip.has(i.id) || !owners.has(i.owner) ? [] : [startOf(i.ev), endOf(i.ev)]))]) {
+    for (const t of [playhead.beat, ...items.flatMap((i) => (skip.has(i.id) || !isShown(i) ? [] : [startOf(i.ev), endOf(i.ev)]))]) {
       if (t >= lo && t <= hi && Math.abs(t - beat) * ppb <= NEAR && (best === undefined || Math.abs(t - beat) < Math.abs(best - beat))) best = t
     }
     const grid = Math.round(beat / snap) * snap
@@ -127,7 +142,7 @@ export function Timeline({ project, tree, owners, toggled: kept, items, length, 
         setGuide(useEnd ? sb.guide : sa.guide)
       }
       setLive(result)
-    }, (up) => { setLive(undefined); setGuide(undefined); if (up && moved && result) onCommit(result) })
+    }, (up) => { setLive(undefined); setGuide(undefined); if (up && moved && result) onCommit(result); if (up && !moved && ids.size === 1) onOpen(item) })
   }
 
   /** Empty space: click places the playhead, dragging selects everything in the box. */
@@ -160,22 +175,23 @@ export function Timeline({ project, tree, owners, toggled: kept, items, length, 
   latest.current = {
     grab, press,
     add: (owner, kind, x, ev) => { const b = beatAt(x); onAdd(owner, kind, Math.max(0, snap ? (isBlock(kind) && !ev ? Math.floor(b / snap) : Math.round(b / snap)) * snap : b), ev) },
-    focus: (i) => { if (!selected.has(i.id)) onSelect(new Set([i.id])) },
+    focus: (i) => { if (!selected.has(i.id)) onSelect(new Set([i.id])); if (!selected.has(i.id) || selected.size === 1) onOpen(i) },
   }
   const handlers = useMemo<Handlers>(() => ({
     grab: (e, i) => latest.current.grab(e, i), press: (e) => latest.current.press(e), add: (...a) => latest.current.add(...a), focus: (i) => latest.current.focus(i),
   }), [])
 
-  const has = new Set(shown.map((i) => i.owner)), titleOf = (id: string | undefined) => project.venue.groups?.find((g) => g.id === id)?.name ?? 'the main track'
+  const has = new Set(all.map((i) => i.owner)), titleOf = (id: string | undefined) => project.venue.groups?.find((g) => g.id === id)?.name ?? 'the main track'
   const away = project.venue.fixtures.filter((f) => !owners.has(f.id))
   /** One track and, for a group, the tracks of what is in it. A group starts open, so its lights are there to be given something of their own. */
   const section = (g: Group, depth: number) => {
-    if (!owners.has(g.id) || !(g.kinds.length || g.inside.length)) return null
+    const kinds = g.kinds.filter((k) => !noKinds.has(k === 'active' ? 'intensity' : k))
+    if (!owners.has(g.id) || !(kinds.length || g.inside.length)) return null
     const mine = has.has(g.id), open = toggled[g.id] ?? (g.id === 'main' || g.inside.length > 0 || mine), above = titleOf(g.parents?.find((id) => has.has(id)) ?? (mine ? g.parents?.[0] : undefined))
     return (
       <section key={g.id} aria-label={g.title} style={{ '--deep': depth } as React.CSSProperties}>
         <div className="group"><button className="plain" aria-expanded={open} onClick={() => { const next = { ...toggled, [g.id]: !open }; Object.assign(kept, next); setToggled(next) }}><span className={`chevron ${open ? 'open' : ''}`}><Icon name="chevron" /></span><b title={g.title}>{g.title}</b><small>{g.note}</small></button>{g.parents && <span className="follows">{mine ? 'Overrides' : 'Follows'} {above}</span>}</div>
-        {open && g.kinds.map((k) => <Lane key={k} project={project} owner={g.id} title={g.title} kind={k} items={laneItems(shown, g.id, k)} selected={selected} ppb={ppb} length={length} on={handlers} ranges={k === 'intensity' && g.parents ? laneItems(shown, g.id, 'active').map((i) => `${i.ev.from}-${i.ev.to}`).join() : undefined} />)}
+        {open && kinds.map((k) => <Lane key={k} lit={lit} project={project} owner={g.id} title={g.title} kind={k} items={laneItems(shown, g.id, k)} selected={selected} ppb={ppb} bpm={k === 'strobe' ? bpm : 0} length={length} on={handlers} ranges={k === 'intensity' && g.parents ? laneItems(shown, g.id, 'active').map((i) => `${i.ev.from}-${i.ev.to}`).join() : undefined} />)}
         {open && g.inside.map((x) => section(x, depth + 1))}
       </section>
     )
@@ -189,7 +205,8 @@ export function Timeline({ project, tree, owners, toggled: kept, items, length, 
           {Array.from({ length: length / 4 }, (_, i) => i % step === 0 && <i key={i} style={{ left: i * 4 * ppb }}>{i + 1}</i>)}
         </div></div>
         {groups.map((g) => section(g, 0))}
-        {away.length > 0 && <p className="away">{away.length === project.venue.fixtures.length ? 'All lights are' : away.length === 1 ? '1 light is' : `${away.length} lights are`} hidden here. {away.some((f) => has.has(f.id)) ? 'What they have in this loop still plays.' : 'They still play.'}</p>}
+        {KINDS.every((k) => noKinds.has(k)) && <p className="away">Everything is hidden. Choose above what to show.</p>}
+        {away.length > 0 && <p className="away">{away.length === project.venue.fixtures.length ? 'All lights are' : away.length === 1 ? '1 light is' : `${away.length} lights are`} hidden here. {away.some((f) => has.has(f.id)) || shown.length < all.length ? 'What they have in this loop still plays.' : 'They still play.'}</p>}
         {guide !== undefined && <div className="guide" style={{ left: HEAD + guide * ppb }} />}
         <Needle playhead={playhead} ppb={ppb} />
         {marquee && <div className="marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}
@@ -201,9 +218,34 @@ export function Timeline({ project, tree, owners, toggled: kept, items, length, 
 const Needle = ({ playhead, ppb }: { playhead: Playhead; ppb: number }) => <div className="needle" style={{ transform: `translateX(${HEAD + useBeat(playhead) * ppb}px)` }} />
 
 interface Handlers { grab: (e: RPointer, i: Item) => void; press: (e: RPointer) => void; add: (owner: string, kind: Kind, x: number, ev?: Ev) => void; focus: (i: Item) => void }
-interface LaneProps { project: Project; owner: string; title: string; kind: Kind; items: Item[]; selected: Set<number>; ppb: number; length: number; on: Handlers; ranges: string | undefined }
+interface LaneProps { project: Project; lit: Mark | undefined; owner: string; title: string; kind: Kind; items: Item[]; selected: Set<number>; ppb: number; /** Only for strobes, the one thing here that runs in seconds. */ bpm: number; length: number; on: Handlers; ranges: string | undefined }
 
-const Lane = memo(function Lane({ project, owner, title, kind, items, selected, ppb, length, on, ranges }: LaneProps) {
+/** The size of a position or cue, the same at every zoom so its code can always be read, and the height of a row of them. */
+const FLAG = 32, ROW = 28
+/** A position or cue happens at one moment: its mark starts there and stays within the track. One that would cover another goes to a row below, for as long as four rows are enough. */
+function placeFlags(items: Item[], ppb: number, length: number) {
+  const ends: number[] = [], at = items.map((i) => {
+    const left = Math.max(0, Math.min(startOf(i.ev) * ppb, length * ppb - FLAG))
+    let row = ends.findIndex((end) => end <= left)
+    if (row < 0) row = ends.length < 4 ? ends.length : ends.indexOf(Math.min(...ends))
+    ends[row] = left + FLAG + 1
+    return { left, row }
+  })
+  return { at, rows: Math.max(1, ends.length) }
+}
+
+/** A strobe as dashes, one for each flash or, zoomed out, for a few. */
+function Flashes({ ev, ppb, bpm }: { ev: Ev; ppb: number; bpm: number }) {
+  const dashes = flashesOf({ from: ev.from!, to: ev.to!, start: Number(ev.start), end: Number(ev.end) }, bpm, flashesPerDash(ppb, bpm)), r = (v: number) => Math.round(v * 100) / 100
+  return <svg className="flashes" aria-hidden><path d={dashes.map((f) => { const w = r(Math.max(1.5, f.length * ppb)); return `M${r(f.at * ppb)} 0h${w}v40h${-w}z` }).join('')} /></svg>
+}
+/** What the dashes mean, in words. */
+function flashText(e: Ev, ppb: number, bpm: number) {
+  const [a, b] = [e.start, e.end].map((v) => Math.round(flashRate(Number(v)))), n = flashesPerDash(ppb, bpm)
+  return `\nAbout ${a === b ? a : `${a} to ${b}`} flashes a second. Every light has its own speed, so take it as a guide${n > 1 ? `\nOne dash is ${n} flashes here. Zoom in to see each` : ''}`
+}
+
+const Lane = memo(function Lane({ project, lit, owner, title, kind, items, selected, ppb, bpm, length, on, ranges }: LaneProps) {
   const [over, setOver] = useState(false)
   const accepts = (e: DragEvent) => e.dataTransfer.types.includes(`${DRAG_TYPE}-${kind}`)
   const drop = (e: DragEvent) => {
@@ -213,31 +255,34 @@ const Lane = memo(function Lane({ project, owner, title, kind, items, selected, 
     on.add(owner, kind, e.clientX, (JSON.parse(e.dataTransfer.getData(DRAG_TYPE)) as Dropped).ev)
   }
   const activate = (e: KeyboardEvent, i: Item) => { if (e.key === 'Enter') { e.preventDefault(); on.focus(i) } }
+  const flag = kind === 'positions' || kind === 'cues', placed = flag ? placeFlags(items, ppb, length) : undefined
   const line = kind === 'intensity' && items.length > 0 ? [...(items[0]!.ev.beat! > 0 ? [`0,${y(items[0]!.ev.percent!)}`] : []), ...items.map((i) => `${i.ev.beat! * ppb},${y(i.ev.percent!)}`), `${length * ppb},${y(items.at(-1)!.ev.percent!)}`].join(' ') : ''
   return (
     <div className="lane">
       <div className="lane-head">{TITLES[kind]}</div>
-      <div className={`lane-body ${kind} ${over ? 'over' : ''}`} data-lane={`${owner}:${kind}`} title={items.length ? undefined : 'Double-click to add'} onPointerDown={on.press}
+      <div className={`lane-body ${kind} ${lit ? 'searched' : ''} ${over ? 'over' : ''}`} data-lane={`${owner}:${kind}`} style={placed && placed.rows > 1 ? { height: 4 + placed.rows * ROW } : undefined} title={items.length ? undefined : 'Double-click to add'} onPointerDown={on.press}
         onDoubleClick={(e) => { if (e.target === e.currentTarget) on.add(owner, kind, e.clientX) }}
         onDragOver={(e) => { if (accepts(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true) } }} onDragLeave={() => setOver(false)} onDrop={drop}>
         {line && <svg aria-hidden>{ranges === undefined ? <polyline points={line} /> : <>
           <clipPath id={`own-${owner}`}>{ranges.split(',').filter(Boolean).map((r) => { const [a, b] = r.split('-').map(Number); return <rect key={r} x={a! * ppb} y={0} width={(b! - a!) * ppb} height={60} /> })}</clipPath>
           <polyline className="unused" points={line} /><polyline points={line} clipPath={`url(#own-${owner})`} /></>}</svg>}
-        {items.map((i) => {
-          const e = i.ev, text = label(project, i), block = isBlock(kind)
+        {items.map((i, n) => {
+          const e = i.ev, text = label(project, i), block = isBlock(kind), code = flag ? codeOf(project, i) : undefined
           return (
-            <button key={i.id} data-item={i.id} className={`${block ? 'block' : kind === 'intensity' ? 'dot' : 'flag'} ${selected.has(i.id) ? 'selected' : ''}`}
-              aria-label={`${title}, ${TITLES[kind]} at bar ${barBeat(startOf(e))}: ${text}`} aria-pressed={selected.has(i.id)} title={`${text}\nBar ${barBeat(startOf(e))}${block ? ` to ${barBeat(e.to!)}` : ''}`}
+            <button key={i.id} data-item={i.id} className={`${block ? 'block' : kind === 'intensity' ? 'dot' : 'flag'} ${selected.has(i.id) ? 'selected' : ''} ${lit && isMark(i, lit) ? 'lit' : ''}`}
+              aria-label={`${title}, ${TITLES[kind]} at bar ${barBeat(startOf(e))}: ${text}${code ? ` (${code})` : ''}`} aria-pressed={selected.has(i.id)} title={`${code ? `${code} ` : ''}${text}\nBar ${barBeat(startOf(e))}${block ? ` to ${barBeat(e.to!)}` : ''}${kind === 'strobe' ? flashText(e, ppb, bpm) : ''}`}
               onPointerDown={(p) => on.grab(p, i)} onKeyDown={(k) => activate(k, i)}
-              style={{ left: startOf(e) * ppb, ...(block ? { width: Math.max(2, (e.to! - e.from!) * ppb - 1) } : {}), ...(kind === 'intensity' ? { top: y(e.percent!) } : {}), ...(kind === 'colour' ? { background: `linear-gradient(90deg, ${e.start}, ${e.end})` } : {}) }}>
-              {kind !== 'intensity' && kind !== 'colour' && <span>{text}</span>}
+              style={flag ? { ...tone(project, kind, toneKey(i)), left: placed!.at[n]!.left, top: 3 + placed!.at[n]!.row * ROW } : { ...(kind === 'movements' ? tone(project, kind, toneKey(i)) : {}), left: startOf(e) * ppb, ...(block ? { width: Math.max(2, (e.to! - e.from!) * ppb - 1) } : {}), ...(kind === 'intensity' ? { top: y(e.percent!) } : {}), ...(kind === 'colour' ? { background: fade(e) } : {}) }}>
+              {kind === 'strobe' && <Flashes ev={e} ppb={ppb} bpm={bpm} />}
+              {kind === 'colour' && (e.startExtra || e.endExtra) && <span className="with" aria-hidden>{PARTS.filter((p) => e.startExtra?.[p] || e.endExtra?.[p]).map((p) => <i key={p}>{p === 'uv' ? 'UV' : p[0]!.toUpperCase()}</i>)}</span>}
+              {flag ? <span>{code}</span> : kind !== 'intensity' && kind !== 'colour' && (e.to! - e.from!) * ppb > 40 && <span>{text}</span>}
             </button>
           )
         })}
       </div>
     </div>
   )
-}, (a, b) => a.ppb === b.ppb && a.length === b.length && a.ranges === b.ranges && a.selected === b.selected && a.project === b.project && a.title === b.title && a.items.length === b.items.length && a.items.every((x, i) => x === b.items[i]))
+}, (a, b) => a.ppb === b.ppb && a.bpm === b.bpm && a.length === b.length && a.ranges === b.ranges && a.lit === b.lit && a.selected === b.selected && a.project === b.project && a.title === b.title && a.items.length === b.items.length && a.items.every((x, i) => x === b.items[i]))
 
 /** Percent to pixels in the 60px intensity lane, leaving room for the dots at both ends. */
 const y = (percent: number) => 6 + (1 - percent / 100) * 48

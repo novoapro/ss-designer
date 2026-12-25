@@ -33,12 +33,31 @@ const summary = (cleaned: ExportPreview['cleaned']) => {
     ...cleaned.filter((c) => !c.item.includes('"')).map((c) => `${c.item}: ${c.removed.join('; ')}`)]
 }
 
+/** Asks for a name and a place, and makes a separate SoundSwitch project there. The one being worked on stays as it is. */
+function CopyDialog({ id, revision, live, close, made }: { id: string; revision: string; live: SoundSwitchStatus; close: () => void; made: (text: string) => void }) {
+  const [folder, setFolder] = useState(''), [name, setName] = useState(''), [status, setStatus] = useState(''), [error, setError] = useState('')
+  useEffect(() => { api.glance(live.path).then((g) => { setFolder(g.parent); setName((now) => now || g.copyName) }, (e) => setError(e.message)) }, [live.path])
+  const work = async (text: string, f: () => Promise<void>) => { setError(''); setStatus(text); try { await f() } catch (e) { setError((e as Error).message) } finally { setStatus('') } }
+  const choose = () => work('Choose a folder in the window that opens.', async () => { const { path } = await api.choose('Choose where to keep the copy'); if (path) setFolder(path) })
+  const create = () => work('Making the copy...', async () => { const r = await api.exportCopy(id, revision, folder, name); made(`Exported a copy to ${r.path}. The project you are working on was not exported.${r.note ? ` ${r.note}` : ''}`) })
+  const busy = !!status, ready = !busy && !!folder && !!name.trim()
+  return (
+    <Dialog title="Export as a copy" busy={busy} onCancel={close} onSubmit={() => { if (ready) void create() }} actions={<button className="primary" disabled={!ready}>Create copy</button>}>
+      <p>Makes a separate SoundSwitch project with everything as it is here now, and the tracks, videos and settings of the original. You keep working on this project, and its own SoundSwitch files stay as they are.</p>
+      {live.changed && <p className="warn">Changes made in SoundSwitch that you have not imported will not be in the copy.</p>}
+      <label className="field"><span>Name of the copy</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <div className="field"><span>Kept in</span><div className="row between"><small>{folder}</small><button type="button" disabled={busy} onClick={() => void choose()}>Change</button></div></div>
+      {status && <p className="muted" role="status">{status}</p>}{error && <p className="banner error" role="alert">{error}</p>}
+    </Dialog>
+  )
+}
+
 /** What the user already agreed to is kept, so two questions in a row never ask the first one again. */
 type Allow = { running?: boolean }
 type Ask = { code: string; message: string; allow: Allow }
 export function Export({ id, loaded, reload, bringIn }: { id: string; loaded: Loaded; reload: () => Promise<unknown>; bringIn: () => void }) {
   const [preview, setPreview] = useState<ExportPreview>(), [error, setError] = useState<{ message: string; issues: Issue[] }>()
-  const [live, setLive] = useState<SoundSwitchStatus | null>(), [ask, setAsk] = useState<Ask>(), [done, setDone] = useState(''), [busy, setBusy] = useState(false)
+  const [live, setLive] = useState<SoundSwitchStatus | null>(), [ask, setAsk] = useState<Ask>(), [done, setDone] = useState(''), [busy, setBusy] = useState(false), [copying, setCopying] = useState(false)
   useEffect(() => {
     setPreview(undefined); setError(undefined)
     api.exportPreview(id).then(setPreview, (e: ApiError) => setError({ message: e.message, issues: e.issues ?? [] }))
@@ -53,10 +72,11 @@ export function Export({ id, loaded, reload, bringIn }: { id: string; loaded: Lo
   }
   const save = (allow: Allow = {}) => act(async () => { const r = await api.saveTo(id, loaded.revision, allow); await reload(); return `Exported to ${r.path}. The previous version is in ${r.backup}${r.note ? `. ${r.note}` : ''}` }, allow)
   return (
-    <Page title="Export to SoundSwitch" note={live ? `Writes into ${live.path}` : ''} actions={live && <><button disabled={busy} onClick={bringIn}>Import from SoundSwitch</button>{preview && <button className="primary" disabled={busy} onClick={() => void save()}>Export</button>}</>}>
+    <Page title="Export to SoundSwitch" note={live ? `Writes into ${live.path}` : ''} actions={live && <><button disabled={busy} onClick={bringIn}>Import from SoundSwitch</button>{preview && <><button disabled={busy} onClick={() => setCopying(true)}>Export as a copy</button><button className="primary" disabled={busy} onClick={() => void save()}>Export</button></>}</>}>
       {!preview && !error && <p className="reading" role="status">Translating and checking...</p>}
       {done && <p className="banner ok" role="status">{done}</p>}
       {error && <><p className="banner error" role="alert">{error.message}</p><Issues issues={error.issues} /></>}
+      {copying && live && <CopyDialog id={id} revision={loaded.revision} live={live} close={() => setCopying(false)} made={(text) => { setCopying(false); setError(undefined); setDone(text) }} />}
       {ask?.code === 'running' && <Dialog title="Export while SoundSwitch is open?" onCancel={() => setAsk(undefined)} actions={<><button className="danger" onClick={() => void save({ ...ask.allow, running: true })}>Export anyway</button><button className="primary" onClick={() => void save(ask.allow)}>I quit it, export now</button></>}><p>{ask.message}</p></Dialog>}
       {preview && <div className="split"><section>
         {busy && <p role="status">Working...</p>}

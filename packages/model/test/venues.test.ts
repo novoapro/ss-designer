@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { BUTTON_FILES, readAutoloop, readVenueButtons, readVenues, sameBytes } from '@ssd/codec'
 import { readTranslated, translatedOnly } from '../src/linked.ts'
-import { cueSheet, diffProjects, fixtureChanges, groupsOf, inVenue, applyChanges, shownIn, treeOf, InvalidError, lightAt, membersOf, mergeProjects, readSource, translateFor, Workspace, writeFolder, writeProject, type Changes, type Project } from './helpers.ts'
+import { cueSheet, diffProjects, fixtureChanges, groupsOf, inVenue, applyChanges, shownIn, treeOf, InvalidError, lightAt, membersOf, mergeProjects, packExtra, readSource, seen, unpackExtra, translateFor, Workspace, writeFolder, writeProject, type Changes, type Project } from './helpers.ts'
 import { BAR, CLUB, EMPTY_VENUE, showFiles, tourFiles, writeFiles } from '../../../testkit/show.ts'
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'ssd-venues-'))), files = tourFiles(), source = readSource(files), base = source.project, tag = BAR.slice(0, 4).toLowerCase()
@@ -144,6 +144,35 @@ describe('changes from SoundSwitch', () => {
   })
 })
 
+describe('white, amber and UV', () => {
+  const uvTrack = (p: Project) => p.autoloops[0]!.tracks.find((t) => t.colour?.some((c) => c.startExtra))!
+  it('are in the bytes SoundSwitch uses for them', () => {
+    expect([packExtra({ amber: 1 }), packExtra({ white: 1 }), packExtra({ uv: 1 }), packExtra({ amber: 255, white: 255, uv: 255 })]).toEqual([0x01000000, 0x00010000, 0x00000100, 0xffffff00])
+    expect([unpackExtra(0xff800100), unpackExtra(0), unpackExtra(undefined)]).toEqual([{ white: 128, amber: 255, uv: 1 }, undefined, undefined])
+    expect([seen('#000000', { uv: 255 }), seen('#FF0000', { white: 255 }), seen('#000000', { amber: 255 }), seen('#102030', { uv: 255 }, ['white'])]).toEqual(['#9932CC', '#FFFFFF', '#FFBF00', '#102030'])
+  })
+  it('are read, kept when another colour of the track changes, and written back', () => {
+    const { ws, id } = setup(), p = ws.load(id), t = uvTrack(p), light = p.venue.fixtures.find((f) => f.id === t.fixture)!
+    expect([light.colourExtras!.map((x) => x.part), t.colour![0]!.startExtra, p.staticLooks.find((l) => l.name === 'Bar UV')!.fixtures[0]]).toMatchObject([['uv'], { uv: 255 }, { colour: '#000000', colourExtra: { uv: 255 } }])
+    const loop = p.autoloops[0]!, next = { ...loop, tracks: loop.tracks.map((x) => (x === t ? { ...t, colour: [...t.colour!, { from: 16, to: 20, start: '#FF0000', end: '#000000', startExtra: { white: 0 }, endExtra: { uv: 100, amber: 7, white: 9 } }] } : x)) }
+    ws.begin(id, 'uv')
+    expect(ws.apply(id, { autoloops: [next] }).map((i) => i.message)).toContainEqual(expect.stringMatching(/has no white or amber/))
+    const back = readSource(ws.export(id).files).project
+    expect(back.autoloops[0]!.tracks.find((x) => x.fixture === t.fixture)!.colour).toEqual([t.colour![0], { from: 16, to: 20, start: '#FF0000', end: '#000000', endExtra: { white: 9, amber: 7, uv: 100 } }])
+    expect(cueSheet(ws.load(id), ws.load(id).autoloops[0]!)).toContain('UV 255')
+  })
+  it('come back in a project opened before the app knew of them, except where the colour was changed', () => {
+    const { ws, id } = setup(), was = ws.load(id), dir = join(ws.path(id), 'project'), strip = (v: unknown) => JSON.parse(JSON.stringify(v, (k, x) => (/^(startExtra|endExtra|colourExtra|colourExtras)$/.test(k) ? undefined : x)))
+    writeFileSync(join(dir, 'venue.json'), JSON.stringify({ ...strip(was.venue), schema: 'venue/v2' }))
+    for (const [folder, list] of [['autoloops', was.autoloops], ['static-looks', was.staticLooks]] as const) for (const l of list) writeFileSync(join(dir, folder, `${l.id}.json`), JSON.stringify(strip(l)))
+    expect(ws.load(id)).toEqual(was)
+    expect(ws.validate(id).filter((i) => i.level === 'error')).toEqual([])
+    const l = strip(was.autoloops[0]!), t = l.tracks.find((x: { fixture: string }) => x.fixture === uvTrack(was).fixture); t.colour[0].start = '#00FF00'
+    writeFileSync(join(dir, 'autoloops', `${l.id}.json`), JSON.stringify(l))
+    expect(ws.load(id).autoloops[0]!.tracks.find((x) => x.fixture === t.fixture)!.colour![0]).not.toHaveProperty('startExtra')
+  })
+})
+
 describe('projects opened with an earlier version', () => {
   /** As that version wrote it: no groups, unnamed attributes by number. */
   const old = (dir: string, f: (v: Record<string, unknown>) => void) => { const at = join(dir, 'project/venue.json'), v = JSON.parse(readFileSync(at, 'utf8')); v.schema = 'venue/v1'; f(v); writeFileSync(at, JSON.stringify(v)) }
@@ -162,7 +191,7 @@ describe('projects opened with an earlier version', () => {
     expect([now.autoloops, now.staticLooks]).toEqual([was.autoloops, was.staticLooks])
     expect([now.venue, ws.validate(id).filter((i) => i.level === 'error')]).toEqual([was.venue, []])
     ws.begin(id, 'x'); ws.apply(id, { rename: { 'loop-001': 'A' } })
-    expect(JSON.parse(readFileSync(join(ws.path(id), 'project/venue.json'), 'utf8')).schema).toBe('venue/v2')
+    expect(JSON.parse(readFileSync(join(ws.path(id), 'project/venue.json'), 'utf8')).schema).toBe('venue/v3')
   })
   it('refuses one whose venues were mixed up, and says what to do', () => {
     const { ws, id } = setup()

@@ -7,10 +7,35 @@ import type { Source } from './translate.ts'
  * them as they are would delete it in SoundSwitch. This adds it from the SoundSwitch files they were made from. Work done since stays.
  */
 export function upgraded(p: Project, source: Source): Project {
-  if ((p.venue.schema as string) !== 'venue/v1') {
-    const parts = new Map(source.project.venue.fixtures.flatMap((f) => (f.parts ? [[f.id, f.parts] as const] : [])))
-    return p.venue.fixtures.some((f) => !f.parts && parts.has(f.id)) ? { ...p, venue: { ...p.venue, fixtures: p.venue.fixtures.map((f) => (parts.has(f.id) ? { ...f, parts: parts.get(f.id)! } : f)) } } : p
+  const schema = p.venue.schema as string
+  if (schema === 'venue/v3') return p
+  return withExtras(schema === 'venue/v1' ? fromFirst(p, source) : p, source)
+}
+
+/**
+ * Projects opened before this app knew of white, amber and UV have a `venue/v2`. What SoundSwitch had of them is added to every colour that is
+ * still the same, or exporting would switch it off there.
+ */
+function withExtras(p: Project, source: Source): Project {
+  const { fixtures } = source.project.venue
+  type Blocks = Project['autoloops'][number]['main']['colour']
+  const blocks = (now: Blocks, was: Blocks): Blocks => now?.map((c) => { const o = was?.find((x) => x.from === c.from && x.to === c.to && x.start === c.start && x.end === c.end); return o ? { ...o, ...c } : c })
+  return {
+    ...p,
+    venue: { ...p.venue, schema: 'venue/v3', fixtures: p.venue.fixtures.map((f) => { const x = fixtures.find((o) => o.id === f.id); return x ? { ...f, capabilities: x.capabilities, ...(x.colourExtras ? { colourExtras: x.colourExtras } : {}), ...(x.parts ? { parts: x.parts } : {}) } : f }) },
+    autoloops: p.autoloops.map((l) => {
+      const was = source.loops.get(l.id)?.readable
+      if (!was) return l
+      return { ...l, main: l.main.colour ? { ...l.main, colour: blocks(l.main.colour, was.main.colour) } : l.main, tracks: l.tracks.map((t) => (t.colour ? { ...t, colour: blocks(t.colour, was.tracks.find((x) => x.fixture === t.fixture)?.colour) } : t)) }
+    }),
+    staticLooks: p.staticLooks.map((l) => {
+      const was = source.looks.get(l.id)?.readable
+      return was ? { ...l, fixtures: l.fixtures.map((f) => { const o = was.fixtures.find((x) => x.fixture === f.fixture); return o?.colourExtra && o.colour === f.colour ? { ...f, colourExtra: o.colourExtra } : f }) } : l
+    }),
   }
+}
+
+function fromFirst(p: Project, source: Source): Project {
   const now = source.project.venue, had = new Set(p.venue.fixtures.map((f) => f.id))
   if (p.venue.fixtures.some((f) => { const x = now.fixtures.find((o) => o.id === f.id); return !x || x.dmx.start !== f.dmx.start }) || (now.venues && p.venue.id !== now.id))
     throw new Error('This project has several venues and was opened with an earlier version of this app, which mixed them up. Its SoundSwitch files are fine. Remove it here and open it again.')

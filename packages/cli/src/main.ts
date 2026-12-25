@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { attributesOf } from '@ssd/codec'
-import { aimAt, cueSheet, directionText, findVenue, fixtureId, groupsOf, guessType, headSetup, poseOf, InvalidError, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, modelKey, readFolder, venueOf, venuesOf, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
+import { aimAt, cueSheet, directionText, eventCodes, findVenue, fixtureId, groupsOf, guessType, headSetup, poseOf, InvalidError, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, meaningOf, modelKey, MOVEMENT_SHAPES, said, readFolder, venueOf, venuesOf, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
 
 const HELP = `ssd - work on SoundSwitch projects in readable form
 
@@ -14,8 +14,8 @@ const HELP = `ssd - work on SoundSwitch projects in readable form
                                  --keep-files: only take it off the list 
   ssd describe                   Fixtures, abilities, positions, cues, banks, free slots, notes
   ssd list [text]                Loops and looks, optionally only names containing the text
-                                 With the colour of each button, and toggle or press for looks
-  ssd show <id>                  Print one loop, look, position or attribute cue as JSON
+                                 With the colour of each button, toggle or press for looks, and the note on each
+  ssd show <id>                  Print one loop, look, position or attribute cue as JSON, also by its code on the timeline
   ssd sheet <loop id>            What every fixture does in a loop, bar by bar, and what to look at
   ssd aim <who>=<turn>/<height>  Pan and tilt for a direction, for every head (all=0/-30) or each one
                                  (fx-1=-25/10 fx-2=25/10). Degrees as seen from the room: turn + is right, height + is up
@@ -72,6 +72,11 @@ function printIssues(issues: Issue[]) {
   }
 }
 
+/** The colour something has on the timeline of the app, with what it says, when it was given one. */
+const toned = (p: Project, id: string) => { const c = p.notes.eventColours?.[id], m = meaningOf(c); return c ? `  {timeline ${c}${m ? ` ${m.word}` : ''}}` : '' }
+/** A note at the end of the line of what it is about. */
+const noted = (note: string | undefined) => (note ? `  - ${note.replaceAll('\n', '; ')}` : '')
+
 function describe(p: Project, channels: Map<string, string>, folder: string): string {
   const v = p.venue, out: string[] = v.venues ? [] : [`Venue: ${v.name}`], inIt = (x: { venue?: string | undefined }) => (v.venues ? `  in ${venueOf(v, x).name}` : '')
   const named = (id: string) => { const g = v.groups?.find((x) => x.id === id); return g ? `${id} (${g.name})` : id }
@@ -92,7 +97,7 @@ function describe(p: Project, channels: Map<string, string>, folder: string): st
   out.push('', 'FIXTURES')
   for (const f of v.fixtures) {
     const c = f.capabilities, n = p.notes.fixtures[f.id]
-    const can = [c.colour === 'rgb' ? 'any colour' : c.colour === 'wheel' ? 'wheel colours only' : '', c.dimmer && 'intensity', c.strobe && 'strobe', c.position && 'positions and movements'].filter(Boolean)
+    const can = [c.colour === 'rgb' ? 'any colour' : c.colour === 'wheel' ? 'wheel colours only' : '', ...(f.colourExtras ?? []).map((x) => `${x.part === 'uv' ? 'UV' : x.part} with the colour (channel ${x.channel}, "${x.name}")`), c.dimmer && 'intensity', c.strobe && 'strobe', c.position && 'positions and movements'].filter(Boolean)
     out.push(`  ${f.id}  ${n?.label ? `${n.label} - ` : ''}${f.name}  (${n?.type ?? guessType(f)}, model: ${modelKey(f)})  DMX ${f.dmx.start}-${f.dmx.start + f.dmx.channels - 1}${inIt(f)}${groupsOf(v, f.id).map((g) => `, in group ${named(g.id)}`).join('')}${f.controlGroup ? `, control group ${f.controlGroup}` : ''}`, `      can do: ${can.join(', ') || 'only its attributes'}`)
     if (f.wheelColours) out.push(`      wheel: ${f.wheelColours.map((w) => `${w.name} ${w.colour}`).join(', ')}`)
     out.push(`      attributes (cues and static looks, 0-255): ${f.attributes.map((a) => a.name).join(', ') || 'none'}`, `      channels: ${channels.get(f.id)}`)
@@ -106,13 +111,16 @@ function describe(p: Project, channels: Map<string, string>, folder: string): st
     out.push('', 'GROUPS (A loop can have a track for one, which its lights follow unless their own track says otherwise)')
     for (const g of v.groups) out.push(`  ${g.id}  ${g.name}${inIt(g)}: ${g.members.map(named).join(', ') || 'empty'}`)
   }
-  out.push('', 'POSITIONS (moving heads; pan/tilt in percent, then the estimated direction, left and right as seen from the room)')
-  for (const q of v.positions) out.push(`  ${q.id}  ${q.name}  ${q.aim.map((a) => `${a.fixture} ${a.pan}/${a.tilt} (${directionText(poseOf(headSetup(v, p.notes, a.fixture), a)).toLowerCase()})`).join('; ')}${p.notes.positions[q.id] ? `  - ${p.notes.positions[q.id]}` : ''}`)
+  const codes = eventCodes(v) // what the user sees on the timeline
+  out.push('', 'POSITIONS (id, its code on the timeline, name; moving heads: pan/tilt in percent, then the estimated direction, left and right as seen from the room)')
+  for (const q of v.positions) out.push(`  ${q.id}  ${codes.get(q.id)}  ${q.name}  ${q.aim.map((a) => `${a.fixture} ${a.pan}/${a.tilt} (${directionText(poseOf(headSetup(v, p.notes, a.fixture), a)).toLowerCase()})`).join('; ')}${toned(p, q.id)}${noted(p.notes.positions[q.id])}`)
   if (!v.positions.length) out.push('  none yet; create the ones your design needs')
-  out.push('', 'ATTRIBUTE CUES')
+  out.push('', 'ATTRIBUTE CUES (id, its code on the timeline, name)')
   if (!v.attributeCues.length) out.push('  none yet; create the ones your design needs')
-  for (const c of v.attributeCues) out.push(`  ${c.id}  ${c.name}  [${[...new Set(c.settings.map((s) => s.fixture))].join(', ')}: ${[...new Set(c.settings.map((s) => `${s.attribute} ${s.value}`))].join(', ')}]${p.notes.attributeCues[c.id] ? `  - ${p.notes.attributeCues[c.id]}` : ''}`)
-  if (p.notes.palette.length) out.push('', `THE USER'S COLOURS: ${p.notes.palette.map((c) => `${c.name} ${c.colour}`).join(', ')}`)
+  for (const c of v.attributeCues) out.push(`  ${c.id}  ${codes.get(c.id)}  ${c.name}  [${[...new Set(c.settings.map((s) => s.fixture))].join(', ')}: ${[...new Set(c.settings.map((s) => `${s.attribute} ${s.value}`))].join(', ')}]${toned(p, c.id)}${noted(p.notes.attributeCues[c.id])}`)
+  const shapes = MOVEMENT_SHAPES.filter((s) => p.notes.eventColours?.[s])
+  if (shapes.length) out.push('', `TIMELINE COLOURS OF MOVEMENTS: ${shapes.map((s) => `${s}${toned(p, s)}`).join(', ')}`)
+  if (p.notes.palette.length) out.push('', `THE USER'S COLOURS: ${p.notes.palette.map((c) => `${c.name} ${said(c.colour, c.extra)}`).join(', ')}`)
   out.push('', 'BANKS')
   for (const b of p.banks.banks) out.push(`  ${b.number}  ${b.name}  ${b.loops.length}/${LOOPS_PER_BANK} loops`)
   out.push('', `Free slots: ${LOOP_SLOTS - p.autoloops.length} autoloops, ${venuesOf(v).map((x) => `${x.lookSlots - p.staticLooks.filter((l) => venueOf(v, l).id === x.id).length} static looks${v.venues ? ` in ${x.name}` : ''}`).join(', ')}`)
@@ -159,18 +167,19 @@ function run() {
     case 'list': {
       const p = ws.load(project()), shown = ws.shownButtons(project()), hit = (n: string) => !arg || n.toLowerCase().includes(arg.toLowerCase())
       const button = (l: { id: string }) => { const set = [shown.colours[l.id], shown.modes[l.id]].filter(Boolean); return set.length ? `  button ${set.join(' ')}` : '' }
-      const colours = (o: object) => [...new Set(JSON.stringify({ ...o, about: undefined }).match(/#[0-9A-F]{6}/g) ?? [])].slice(0, 8).join(' ')
+      const colours = (o: object) => [...new Set(JSON.stringify({ ...o, about: undefined }).match(/#[0-9A-F]{6}|(?<=")(white|amber|uv)(?=":)/g) ?? [])].slice(0, 8).join(' ')
       for (const b of p.banks.banks) for (const id of b.loops) {
         const l = p.autoloops.find((x) => x.id === id)
-        if (l && hit(l.name)) console.log(`${l.id}  bank ${b.number}  ${l.lengthBeats / 4} bars  ${l.name}  ${colours(l)}${button(l)}`)
+        if (l && hit(l.name)) console.log(`${l.id}  bank ${b.number}  ${l.lengthBeats / 4} bars  ${l.name}  ${colours(l)}${button(l)}${noted(l.about?.note)}`)
       }
-      for (const l of p.staticLooks) if (hit(l.name)) console.log(`${l.id}  look${l.venue ? ` in ${venueOf(p.venue, l).name}` : ''}  ${l.name}  ${l.fixtures.length ? colours(l) : '(empty)'}${button(l)}`)
+      for (const l of p.staticLooks) if (hit(l.name)) console.log(`${l.id}  look, slot ${l.slot}${l.venue ? ` in ${venueOf(p.venue, l).name}` : ''}  ${l.name}  ${l.fixtures.length ? colours(l) : '(empty)'}${button(l)}${noted(l.about?.note)}`)
       return
     }
     case 'show': {
-      const p = ws.load(project()), id = need('an id'), hit = [...p.autoloops, ...p.staticLooks, ...p.venue.positions, ...p.venue.attributeCues].find((x) => x.id === id)
+      const p = ws.load(project()), asked = need('an id'), id = [...eventCodes(p.venue)].find(([, code]) => code === asked.toUpperCase())?.[0] ?? asked, hit = [...p.autoloops, ...p.staticLooks, ...p.venue.positions, ...p.venue.attributeCues].find((x) => x.id === id)
       if (!hit) throw new Error(`There is no loop, look, position or attribute cue "${id}".`)
-      return console.log(JSON.stringify(hit, null, 2))
+      const note = p.notes.positions[id] ?? p.notes.attributeCues[id]
+      return console.log(JSON.stringify({ ...hit, ...(note ? { note } : {}) }, null, 2))
     }
     case 'sheet': {
       const p = ws.load(project()), id = need('a loop id'), loop = p.autoloops.find((l) => l.id === id)

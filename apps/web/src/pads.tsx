@@ -1,4 +1,5 @@
 import { useState, type DragEvent, type ReactNode } from 'react'
+import { Dialog } from './dialog'
 import { pulse } from './motion'
 
 /** One page of the controller: 32 pads, four across and eight down, numbered down each column as in SoundSwitch, reached by picking one of four banks. */
@@ -23,10 +24,10 @@ export interface BankTab {
   tick?: ReactNode
   /** Shown in place of the name once the bank is chosen, for banks whose name can be edited. */
   rename?: ReactNode
-  /** Autoloops: a loop dragged onto the tab moves to that bank. */
+  /** What is dragged onto the tab moves to that bank. */
   onDragOver?: (e: DragEvent<HTMLElement>) => void
   onDrop?: (e: DragEvent<HTMLElement>) => void
-  /** Nothing dragged can go here, because the bank is full. */
+  /** Nothing dragged can go here. */
   blocked?: boolean
   over?: boolean
 }
@@ -49,3 +50,13 @@ export function BankBar({ tabs, at, pick, actions }: { tabs: BankTab[]; at: numb
 
 /** The 4 x 8 page itself. Pads keep their place whatever the search hides, so they match the hardware. */
 export const Pads = ({ children }: { children: ReactNode }) => <div className="pads">{children}</div>
+
+/** Moving into a full bank: asks which of its pads to switch places with. The one that was there goes to the pad the moved one leaves. */
+export function SwitchDialog({ name, bank, pads, home, pick, close }: { name: string; bank: string; pads: { id: string; name: string; pad: number }[]; /** The pad it leaves, in words. */ home: string; pick: (id: string) => void; close: () => void }) {
+  return (
+    <Dialog title={`${bank} is full`} wide onCancel={close}>
+      <p>Choose the pad for "{name}". What is there now goes to {home}.</p>
+      <div className="pads switch">{pads.map((p) => <button type="button" key={p.id} className="slot" aria-label={`Switch with ${p.name}, pad ${p.pad}`} onClick={() => { close(); pick(p.id) }}><small>{p.pad}</small><b>{p.name}</b></button>)}</div>
+    </Dialog>
+  )
+}

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { readVenues } from '@ssd/codec'
 import { readTranslated, sameFiles, overwrite } from '../src/linked.ts'
 import { BlockedError, readFolder, readSource, translateFor, Workspace, writeFolder } from './helpers.ts'
 import { showFiles, writeFiles } from '../../../testkit/show.ts'
@@ -40,6 +41,29 @@ it('opens a project where it is, saves over it with a backup, and keeps its own 
   ws.undo(id); ws.undo(id); ws.save(id)
   const old = readSource(readTranslated(r.backup)).project
   expect(readSource(readTranslated(project)).project).toEqual({ ...old, staticLooks: old.staticLooks.filter((l) => l.fixtures.length) })
+})
+
+it('exports to a separate project without touching this one or calling it exported', () => {
+  const { base, project, ws } = setup(), id = ws.open(project), to = join(base, 'Other.ssproj')
+  rename(ws, id, 'Mine')
+  ws.apply(id, { delete: ['loop-002'] })
+  const files = readFolder(project), status = ws.soundSwitch(id)
+  expect(status).toMatchObject({ unsaved: true, savedAt: undefined })
+  expect(ws.exportCopy(id, join(base, 'Other')).path).toBe(to)
+  expect([nameIn(to), readSource(readTranslated(to)).project.autoloops.length === ws.load(id).autoloops.length, readFileSync(join(to, 'Track.mp4'), 'utf8'), existsSync(join(to, 'ss-designer'))]).toEqual(['Mine', true, 'video', false])
+  expect(sameFiles(readTranslated(to), ws.export(id).files)).toBe(true)
+  // Everything of the original is byte for byte what it was, this app's own files too.
+  expect([sameFiles(readFolder(project), files), ws.soundSwitch(id), ws.list().length]).toEqual([true, status, 1])
+  expect(() => ws.exportCopy(id, to)).toThrow(/already exists/)
+  expect(() => ws.exportCopy(id, join(project, 'Inside'))).toThrow(/inside the original/)
+  // Also with news in SoundSwitch: the copy has the version here, and the news is still offered.
+  editOutside(project, 'Theirs')
+  ws.exportCopy(id, join(base, 'Third'))
+  expect([nameIn(join(base, 'Third.ssproj')), nameIn(project), ws.soundSwitch(id)!.changed]).toEqual(['Mine', 'Theirs', true])
+  expect(readdirSync(base).sort()).toEqual(['Other.ssproj', 'Show.ssproj', 'Third.ssproj', 'data'])
+  // The copy is a project like any other, and the original can still be exported.
+  expect(ws.load(ws.open(to)).autoloops[0]!.name).toBe('Mine')
+  expect(ws.save(id, { changed: true }).written).toBeGreaterThan(0)
 })
 
 it('never overwrites changes made in SoundSwitch without being told to', () => {
@@ -133,4 +157,43 @@ it('teaches agents the readable project only', () => {
   const at = join(import.meta.dirname, '../../..')
   for (const f of ['skills/soundswitch-project/SKILL.md', 'skills/light-designer/SKILL.md', 'rules/shared-rules.md', 'rules/project-template.md'])
     expect(readFileSync(join(at, f), 'utf8'), f).not.toMatch(/\.bin\b|\.ssfile|\.ssproj|ssd (export|import|status|open|remove)|original\/|saved\/|backups\/|\bdata\//)
+})
+
+const lookIn = (dir: string, slot: number) => readSource(readTranslated(dir)).project.staticLooks.find((l) => l.slot === slot)?.name
+it('moves looks to other slots, also when they switch, and exports each with what the app does not show', () => {
+  const { project, ws } = setup(), id = ws.open(project), raw = () => readVenues(readTranslated(project).get('SoundSwitchVenues.bin')!)[0]!.looks.map(({ start: _s, end: _e, ...l }) => l), before = raw()
+  ws.begin(id, 'move')
+  ws.apply(id, { moveLooks: [{ look: 'look-002', slot: 3 }, { look: 'look-003', slot: 2 }, { look: 'look-010', slot: 128 }] })
+  expect(ws.diff(id).map((d) => [d.name, d.details])).toEqual([['RGB Multicolor', ['moved from slot 3 to slot 2']], ['Strobe 20%', ['moved from slot 2 to slot 3']], ['Strobe 50%', ['moved from slot 10 to slot 128']]])
+  expect(ws.soundSwitch(id)!.unsaved).toBe(true)
+  for (const bad of [{ look: 'look-002', slot: 4 }, { look: 'look-002', slot: 129 }, { look: 'nope', slot: 40 }]) expect(() => ws.apply(id, { moveLooks: [bad] })).toThrow()
+  ws.save(id)
+  const after = raw()
+  expect([after[1], after[2], after[127], after[9]!.attributes]).toEqual([before[2], before[1], before[9], []])
+  expect([ws.soundSwitch(id)!.unsaved, ws.save(id).written]).toEqual([false, 0])
+})
+it('keeps a move made here when something else changed in SoundSwitch, and gives way when the slot is taken there', () => {
+  const { project, ws } = setup(), id = ws.open(project), outside = (f: Parameters<typeof translateFor>[1]) => writeFolder(project, translateFor(readTranslated(project), f))
+  ws.begin(id, 'move'); ws.apply(id, { moveLooks: [{ look: 'look-002', slot: 3 }, { look: 'look-003', slot: 2 }, { look: 'look-010', slot: 50 }] })
+  outside((p) => {
+    p.staticLooks.find((l) => l.slot === 2)!.name = 'Renamed there'
+    p.staticLooks.push({ ...structuredClone(p.staticLooks.find((l) => l.slot === 11)!), id: 'made-there', slot: 50, name: 'Made there' })
+  })
+  const notes = ws.import(id)
+  const at = (slot: number) => ws.load(id).staticLooks.find((l) => l.slot === slot)?.name
+  expect([at(2), at(3), at(50), at(10)]).toEqual(['RGB Multicolor', 'Renamed there', 'Made there', 'Strobe 50%'])
+  expect(notes.join()).toContain('"Strobe 50%" was placed in slot 10')
+  ws.save(id)
+  expect([lookIn(project, 2), lookIn(project, 3), lookIn(project, 50)]).toEqual(['RGB Multicolor', 'Renamed there', 'Made there'])
+})
+it('a look that moves keeps the button it only had in SoundSwitch', () => {
+  const { project, ws } = setup(), id = ws.open(project)
+  ws.begin(id, 'buttons'); ws.apply(id, { buttonColours: { 'look-002': '#FF0000' }, buttonModes: { 'look-002': 'toggle' } }); ws.save(id)
+  // Forgotten here, so only SoundSwitch knows of them.
+  ws.begin(id, 'forget'); ws.apply(id, { buttonColours: { 'look-002': null }, buttonModes: { 'look-002': null } })
+  ws.begin(id, 'move'); ws.apply(id, { moveLooks: [{ look: 'look-002', slot: 3 }, { look: 'look-003', slot: 2 }] })
+  const shown = () => { const { colours, modes } = ws.shownButtons(id); return [colours['look-002'], modes['look-002'], modes['look-003']] }
+  expect(shown()).toEqual(['#FF0000', 'toggle', 'press'])
+  ws.save(id)
+  expect(shown()).toEqual(['#FF0000', 'toggle', 'press'])
 })
