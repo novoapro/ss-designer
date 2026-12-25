@@ -1,0 +1,3 @@
+# The same bytes on a Mac and on Windows: the version of the AI skills follows from their content, and sh cannot read CRLF.
+* text=auto eol=lf
+*.cmd text eol=crlf

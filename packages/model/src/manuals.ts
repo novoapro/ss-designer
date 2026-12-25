@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { move } from './platform.ts'
 
 /** Inside a project's own folder: pictures and PDFs of fixture manuals. A file never changes once stored, so undo can always bring its note back. */
 export const MANUALS = 'manuals'
@@ -21,6 +22,6 @@ export function storeManual(dir: string, name: string, bytes: Uint8Array): strin
   if (!kind) throw new Error('This is not a PNG, JPEG, WebP or GIF picture or a PDF. Save it as one of those first.')
   const base = name.replace(/\.[^.]*$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40).replace(/-$/, '') || 'manual'
   const file = `${base}-${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.${kind}`, at = join(dir, MANUALS, file)
-  if (!existsSync(at)) { mkdirSync(join(dir, MANUALS), { recursive: true }); writeFileSync(`${at}.new`, bytes); renameSync(`${at}.new`, at) }
+  if (!existsSync(at)) { mkdirSync(join(dir, MANUALS), { recursive: true }); writeFileSync(`${at}.new`, bytes); move(`${at}.new`, at) }
   return file
 }

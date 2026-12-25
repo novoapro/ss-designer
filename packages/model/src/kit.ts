@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { move, WINDOWS } from './platform.ts'
 
 /** What was copied into a project: the version, and each file's fingerprint so later edits by hand can be recognised. */
 interface Installed { version: string; updated: string; files: Record<string, string> }
@@ -52,7 +53,7 @@ export function installKit(kit: string, dir: string): void {
     // File by file: what the user put next to ours stays.
     for (const f of all) {
       const at = join(claude, f)
-      if (files.has(f)) { if (present(at)) rmSync(at, { recursive: true }); mkdirSync(dirname(at), { recursive: true }); renameSync(join(tmp, f), at) }
+      if (files.has(f)) { if (present(at)) rmSync(at, { recursive: true }); mkdirSync(dirname(at), { recursive: true }); move(join(tmp, f), at) }
       else { rmSync(at, { force: true }); for (let d = dirname(at); d !== claude && existsSync(d) && !readdirSync(d).length; d = dirname(d)) rmdirSync(d) }
     }
     writeFileSync(join(claude, RECORD), JSON.stringify({ version, updated, files: Object.fromEntries([...files].map(([f, b]) => [f, md5(b)])) } satisfies Installed, null, 2) + '\n')
@@ -61,15 +62,27 @@ export function installKit(kit: string, dir: string): void {
   provide(kit, dir)
 }
 
-const MARK = '# Runs the SoundSwitch Designer command on this project. Made by the app.'
-/** A CLAUDE.md of the project's own, never replaced, and a small `ssd` file that starts the app's command. */
-export function provide(kit: string, dir: string): void {
-  const ssd = join(dir, 'ssd'), quoted = `'${join(realpathSync(kit), 'ssd').replaceAll("'", "'\\''")}'`
-  const script = `#!/bin/sh\n${MARK}\nSSD_HERE=$(cd "$(dirname "$0")" && pwd) exec ${quoted} "$@"\n`
-  const now = existsSync(ssd) ? readFileSync(ssd, 'utf8') : undefined
-  if (now === undefined || (!isLink(ssd) && now.includes(MARK) && now !== script)) {
-    writeFileSync(`${ssd}.new`, script); chmodSync(`${ssd}.new`, 0o755); renameSync(`${ssd}.new`, ssd)
-  }
+const MARK = 'Runs the SoundSwitch Designer command on this project. Made by the app.'
+/** For a Mac, and for Git Bash on Windows. */
+export const shellScript = (kit: string, windows = WINDOWS) => `#!/bin/sh\n# ${MARK}\nSSD_HERE=$(cd "$(dirname "$0")" && pwd) exec '${(windows ? `${kit.replaceAll('\\', '/')}/ssd` : join(kit, 'ssd')).replaceAll("'", "'\\''")}' "$@"\n`
+/**
+ * For PowerShell and the Command Prompt. It starts the command itself, not the app's own ssd.cmd: "call" would read percent signs in a request twice.
+ * The dot keeps the last backslash from ending up in front of a quote. A batch file is read in an old character set unless told otherwise.
+ */
+export const batchFile = (kit: string) => {
+  const at = kit.replaceAll('%', '%%'), text = ['@echo off', `rem ${MARK}`, 'setlocal', ...(/[^\x20-\x7e]/.test(kit) ? ['chcp 65001 >nul'] : []), 'set "SSD_HERE=%~dp0."', 'set "INIT_CWD=%CD%"', `node "${at}\\node_modules\\tsx\\dist\\cli.mjs" "${at}\\packages\\cli\\src\\main.ts" %*`]
+  return `${text.join('\r\n')}\r\n`
+}
+/** Replaced when the app moved; a file of the user's own with this name stays. */
+function command(at: string, script: string) {
+  const now = existsSync(at) ? readFileSync(at, 'utf8') : undefined
+  if (now === undefined || (!isLink(at) && now.includes(MARK) && now !== script)) { writeFileSync(`${at}.new`, script); chmodSync(`${at}.new`, 0o755); move(`${at}.new`, at) }
+}
+/** A CLAUDE.md of the project's own, never replaced, and a small `ssd` file that starts the app's command. Windows needs one more, `ssd.cmd`. */
+export function provide(kit: string, dir: string, windows = WINDOWS): void {
+  const app = realpathSync(kit)
+  command(join(dir, 'ssd'), shellScript(app, windows))
+  if (windows) command(join(dir, 'ssd.cmd'), batchFile(app))
   if (!present(join(dir, 'CLAUDE.md'))) {
     const { name } = JSON.parse(readFileSync(join(dir, 'info.json'), 'utf8')) as { name: string }
     writeFileSync(join(dir, 'CLAUDE.md'), readFileSync(join(kit, 'rules/project-template.md'), 'utf8').replace('{{name}}', () => name))

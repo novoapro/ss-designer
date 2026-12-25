@@ -1,8 +1,9 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { cpSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BAR, CALIBRATION, CLUB, festivalFiles, positionId, showFiles, tourFiles, writeFiles } from '../testkit/show.ts'
+import { ssdIn as ssdAt } from '../testkit/ssd.ts'
 
 const ROOT = join(import.meta.dirname, '..'), BASE = process.env.SSD_E2E!
 const errors: string[] = []
@@ -23,7 +24,7 @@ async function openPath(page: Page, path: string) {
   await page.getByRole('button', { name: 'Open path' }).click()
 }
 /** Runs ssd through the link inside the project folder, as an agent opened there would. */
-const ssdIn = (project: string) => (...args: string[]) => execFileSync('./ssd', args, { cwd: join(project, 'ss-designer'), encoding: 'utf8', env: { ...process.env, SSD_SOUNDSWITCH_CLOSED: '1' } })
+const ssdIn = (project: string) => ssdAt(join(project, 'ss-designer'), { SSD_SOUNDSWITCH_CLOSED: '1' })
 async function drag(page: Page, from: Locator, dx: number, dy = 0, grab?: 'left' | 'right', alt = false) {
   await from.scrollIntoViewIfNeeded()
   const b = (await from.boundingBox())!, x = grab === 'left' ? b.x + 2 : grab === 'right' ? b.x + b.width - 3 : b.x + b.width / 2, y = b.y + b.height / 2
@@ -273,7 +274,7 @@ test('drag static looks around their bank and onto another one, and switch with 
 test('close everything, restart the server, and the project is still there with its changes', async ({ browser }, info) => {
   const data = info.outputPath('data'), port = 4210
   const start = async () => {
-    const p = spawn(join(ROOT, 'node_modules/.bin/tsx'), ['apps/server/src/main.ts'], { cwd: ROOT, env: { ...process.env, PORT: `${port}`, SSD_DATA: data, SSD_WEB: join(BASE, 'web') }, stdio: 'ignore' })
+    const p = spawn(process.execPath, ['--import', 'tsx', 'apps/server/src/main.ts'], { cwd: ROOT, env: { ...process.env, PORT: `${port}`, SSD_DATA: data, SSD_WEB: join(BASE, 'web') }, stdio: 'ignore' })
     await expect.poll(() => fetch(`http://localhost:${port}/api/projects`).then((r) => r.status, () => 0), { timeout: 15_000 }).toBe(200)
     return { stop: () => new Promise((r) => { p.once('exit', r); p.kill() }) }
   }
@@ -857,7 +858,7 @@ test('open a project in place, save over it, and settle a change made in SoundSw
   await shot('place-choice')
   await page.getByRole('button', { name: 'Work on this project' }).click()
   await expect(page.getByRole('heading', { name: 'Autoloops' })).toBeVisible()
-  const ssd = (...a: string[]) => execFileSync('./ssd', a, { cwd: join(project, 'ss-designer'), encoding: 'utf8', env: { ...process.env, SSD_SOUNDSWITCH_CLOSED: '1' } })
+  const ssd = ssdIn(project)
   const rename = (name: string) => { const f = info.outputPath('r.json'); writeFileSync(f, JSON.stringify({ rename: { 'loop-001': name } })); ssd('begin', name); ssd('apply', f) }
   rename('First'); await page.getByRole('button', { name: 'Load the new version' }).click()
   await page.getByRole('link', { name: 'Export to SoundSwitch' }).click()
@@ -898,12 +899,12 @@ test('open a project in place, save over it, and settle a change made in SoundSw
   const card = page.locator('.project', { hasText: project })
   await card.getByRole('button', { name: 'Remove Live' }).click()
   const removing = page.getByRole('dialog', { name: 'Remove Live?' })
-  await expect(removing.getByRole('button', { name: 'Move to Trash' })).toBeEnabled()
+  await expect(removing.getByRole('button', { name: /^Move to (Trash|Recycle Bin)$/ })).toBeEnabled()
   await shot('place-remove')
   await removing.getByRole('button', { name: 'Cancel' }).click()
   await card.getByRole('button', { name: 'Remove Live' }).click()
-  await removing.getByRole('button', { name: 'Move to Trash' }).click()
-  await expect(page.getByText('Live was moved to the Trash.')).toBeVisible()
+  await removing.getByRole('button', { name: /^Move to (Trash|Recycle Bin)$/ }).click()
+  await expect(page.getByText(/Live was moved to the (Trash|Recycle Bin)\./)).toBeVisible()
   await expect(card).toHaveCount(0)
   expect(readdirSync(project)).not.toContain('ss-designer')
   expect(readdirSync(project)).toContain('SoundSwitchVenues.bin')
@@ -965,7 +966,7 @@ test('found projects say what they are, and a copy leaves the original alone', a
   await expect(page.getByLabel('Notes on this light')).toHaveValue('')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
-  const out = execFileSync('./ssd', ['describe'], { cwd: join(folder, 'Club trial.ssproj/ss-designer'), encoding: 'utf8' })
+  const out = ssdIn(join(folder, 'Club trial.ssproj'))('describe')
   expect(out).toMatch(/\(MingJie\)  fx-31, fx-34\n      notes: Gobo: 86 star/)
   expect(out.match(/notes on this one: Lamp is weak/g)).toHaveLength(1)
 })
@@ -1485,4 +1486,21 @@ test('a big rig stays readable, and plays smoothly', async ({ page }, info) => {
   await page.getByRole('link', { name: 'Venue', exact: true }).click()
   await expect(page.locator('.venue-strip .lamp')).toHaveCount(48)
   await page.screenshot({ path: info.outputPath('festival-venue.png'), fullPage: true })
+})
+
+test('on Windows the app speaks of the Recycle Bin, Ctrl K and PowerShell', async ({ browser, baseURL }, info) => {
+  const context = await browser.newContext({ baseURL: baseURL!, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36' }), page = await context.newPage()
+  await page.goto('/')
+  await page.getByText('Type the path instead').click()
+  await expect(page.getByLabel('Project folder path')).toHaveAttribute('placeholder', /^C:\\Users/)
+  await page.getByText('Type the path instead').click()
+  await openCopy(page, info, "DJ's")
+  await expect(page.locator('.jump kbd')).toHaveText('Ctrl K')
+  await page.getByRole('button', { name: 'Work with Claude' }).click()
+  await expect(page.locator('.popover-panel')).toContainText('Paste this in PowerShell')
+  await expect(page.locator('.popover-panel code')).toHaveText(/^cd -LiteralPath '.*DJ''s\.ssproj.ss-designer'; claude$/)
+  await page.goto('/')
+  await page.locator('.project', { hasText: "DJ's.ssproj" }).getByRole('button', { name: "Remove DJ's" }).click()
+  await expect(page.getByRole('button', { name: 'Move to Recycle Bin' })).toBeVisible()
+  await context.close()
 })

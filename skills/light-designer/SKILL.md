@@ -109,7 +109,12 @@ Sort by what each fixture can do and where it stands, then give each **group** o
 - **One lead at a time**, one group on the pulse, one or two in support, and at least one resting or holding still outside the peak. A small rig has fewer jobs, not more per fixture.
 - **The lead changes hands on a phrase line.** The old lead drops to support as the new one comes up, so the eye is passed on rather than lost.
 - **Levels show rank.** As a start: lead 80 to 100%, support 30 to 60%, texture 20 to 50%, rest 0%. Two groups at 100% have no rank, so keep that for the peak.
-- `main` drives every fixture at once. Put the shared base there, then use tracks to give fixtures their own part, or 0% to rest them. A loop with everything on `main` has no design.
+- `main` drives every fixture at once. Put the shared base there, then use tracks to give fixtures their own part, or 0% to rest them. A loop in which no fixture ever differs from `main` has no design.
+- **Never copy `main` into a track.** What a track leaves out follows its group's track, if it has one, and then `main`. So write only what differs:
+  - **Per layer:** a head with its own colour but the shared pulse gets `colour` and no `intensity`. The same goes for `movements`. Strobe and positions are on `main` only, so they never need a track.
+  - **Per phrase:** a fixture that differs only in bars 9-12 gets colour blocks, `active` ranges and movements for those bars, and nothing for the rest.
+  - **Nothing differs:** no track at all. An empty track is right, not unfinished.
+  - The one reason to repeat `main` in a light's track is to get it back from a group track that does something else.
 
 ## Synchronise
 
@@ -264,6 +269,7 @@ Ask: **would the user want to let go of the button?**
 
 10. **Heads**: does every movement end before a new position, and start only after the heads arrive? `MUST FIX` in the tally names each one that does not.
 11. **Notes**: does each light do what its notes say it is best at, and does every cue and position reach every light that is lit?
+12. **No duplicates**: in `./ssd show <loop id>`, does any track repeat what `main` already does in the same beats? Take that layer or stretch out; the light looks the same without it.
 
 **Count it.** The eye forgives too much in a table, so measure. The script is in this skill's folder, and takes the groups you cast:
 
@@ -271,6 +277,8 @@ Ask: **would the user want to let go of the button?**
 ./ssd show my-loop > "$TMPDIR/my-loop.json"
 node .claude/skills/light-designer/scripts/tally.mjs heads=fx-1,fx-2 washes=fx-3,fx-4 laser=fx-5 -- "$TMPDIR/my-loop.json"
 ```
+
+In PowerShell, write `$env:TEMP` instead of `$TMPDIR`.
 
 It shows the level of each group per bar, how many groups are lit, how long each rests, how long the room is dark, and `LOOK:` where a loop leaves the budget in artistry.md. Fix each one, or name the visual rule that asks for it. For several loops, give all the files at once: it also lists loops with the **same form**. Redo those until the set has different skeletons, not only different colours.
 

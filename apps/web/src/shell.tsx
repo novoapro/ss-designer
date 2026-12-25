@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { api, type Loaded, type SoundSwitchStatus } from './api'
 import { venueOf } from '../../../packages/model/src/rig.ts'
+import { claudeIn, JUMP_KEY, SHELL } from './system'
 import { Icon, Thumb, type IconName } from './ui'
 
 export const TABS = [['venue', 'Venue', 'overview'], ['positions', 'Positions', 'positions'], ['cues', 'Attribute cues', 'cues'], ['autoloops', 'Autoloops', 'loops'], ['looks', 'Static looks', 'looks'], ['changes', 'Changes', 'changes'], ['export', 'Export to SoundSwitch', 'export']] as const
@@ -43,19 +44,19 @@ function Popover({ label, dot, children }: { label: ReactNode; dot?: boolean; ch
 }
 
 export function Header({ venue, setVenue, id, name, path, loaded, pending, working, find, skillsBusy, updateSkills }: { /** The project as the chosen venue shows it. */ venue: Loaded['project'] | undefined; setVenue: (id: string) => void; id: string; name: string; path: string | undefined; loaded: Loaded | undefined; pending: string | undefined; working: boolean; find: () => void; skillsBusy: boolean; updateSkills: () => void }) {
-  const [copied, setCopied] = useState(false), command = path && `cd "${path}" && claude`, skills = loaded?.skills
+  const [copied, setCopied] = useState(false), command = path && claudeIn(path), skills = loaded?.skills
   return (
     <header className={`topbar ${working ? 'working' : ''}`}>
       <a className="brand" href="#" aria-label="All projects" title="All projects"><Logo /></a>
       <span className="slash" aria-hidden />
       <div className="project-name"><h2>{name}</h2>{venue && !venue.venue.venues && <small>{venue.venue.name} · {venue.venue.fixtures.length} fixtures</small>}</div>
       {venue?.venue.venues && <select className="venue-pick" aria-label="Venue shown" title="Each venue has its own lights and static looks. Autoloops, positions and cues are shared." value={venue.venue.id} onChange={(e) => setVenue(e.target.value)}>{venue.venue.venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select>}
-      <button className="jump" disabled={!loaded} onClick={find}><Icon name="search" /><span>Search or jump to</span><kbd>⌘K</kbd></button>
+      <button className="jump" disabled={!loaded} onClick={find}><Icon name="search" /><span>Search or jump to</span><kbd>{JUMP_KEY}</kbd></button>
       <div className="topbar-end">
         <Sync id={id} loaded={loaded} pending={pending} />
         {command && <Popover label={<><Icon name="spark" /><span>Work with Claude</span></>} dot={!!skills?.outdated}>
           <h3>Ask for it in your own words</h3>
-          <p>Paste this in Terminal to open this project in Claude Code, then say what you want, such as "four slow gold loops for the first dance".</p>
+          <p>Paste this in {SHELL} to open this project in Claude Code, then say what you want, such as "four slow gold loops for the first dance".</p>
           <code>{command}</code>
           <button className="primary" onClick={() => navigator.clipboard.writeText(command).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000) })}><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Copied' : 'Copy command'}</button>
           {skills && <div className="kit"><small><b>AI skills and rules: {skills.outdated ? 'update available' : 'up to date'}</b><br />{skills.installed ? `Version ${skills.installed.version}, ${new Date(skills.installed.updated).toLocaleDateString()}` : 'No version of its own yet'}{skills.edited.length > 0 && <><br />Edited in this project</>}</small><button disabled={skillsBusy} onClick={updateSkills}>{skills.outdated ? 'Update' : 'Refresh'} AI skills and rules</button></div>}

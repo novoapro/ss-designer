@@ -25,7 +25,8 @@ function level(points, beat) {
 }
 
 function measure(file) {
-  const text = readFileSync(file, 'utf8'), loop = JSON.parse(text.slice(text.indexOf('{')))
+  // Older PowerShell writes UTF-16 with ">".
+  const bytes = readFileSync(file), text = bytes.toString(bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf16le' : 'utf8'), loop = JSON.parse(text.slice(text.indexOf('{')))
   const tracks = new Map((loop.tracks ?? []).map((t) => [t.fixture, t]))
   const at = (id, parents, beat) => {
     for (const key of [id, ...parents]) {

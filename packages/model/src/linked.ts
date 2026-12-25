@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process'
 import { copyFileSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { sameBytes } from '@ssd/codec'
+import { move, moveToTrash } from './platform.ts'
 import type { Files } from './translate.ts'
 
 /** Our own folder inside a SoundSwitch project. SoundSwitch's files stay next to it. */
@@ -17,12 +17,6 @@ export const readTranslated = (dir: string): Files => new Map(readdirSync(dir).f
 export const stamp = (dir: string): string => readdirSync(dir).filter((n) => TRANSLATED.test(n)).sort().map((n) => { const s = statSync(join(dir, n), { bigint: true }); return `${n} ${s.ino} ${s.size} ${s.mtimeNs} ${s.ctimeNs}` }).join('\n')
 export const sameFiles = (a: Files, b: Files) => a.size === b.size && [...a].every(([n, x]) => { const y = b.get(n); return !!y && sameBytes(x, y) })
 
-/** SoundSwitch keeps an open project in memory and would write its own version back over ours. */
-export function soundSwitchRunning(): boolean {
-  if (process.env.SSD_SOUNDSWITCH_CLOSED) return false
-  try { execFileSync('pgrep', ['-x', 'SoundSwitch'], { stdio: 'ignore' }); return true } catch { return false }
-}
-
 /** Replaces the translated files of a project, after copying the old ones to `backup`. Puts everything back if any step fails. */
 export function overwrite(dir: string, next: Files, backup: string): { written: number; deleted: number } {
   const old = readTranslated(dir), failed = `${VENUES}.failed`
@@ -35,7 +29,7 @@ export function overwrite(dir: string, next: Files, backup: string): { written: 
   try {
     mkdirSync(staged)
     for (const [n, b] of changed) writeFileSync(join(staged, n), b)
-    for (const [n] of changed) { renameSync(join(staged, n), join(dir, n)); placed.push(n) }
+    for (const [n] of changed) { move(join(staged, n), join(dir, n)); placed.push(n) }
     for (const n of gone) rmSync(join(dir, n))
     if (!sameFiles(readTranslated(dir), next)) throw new Error('The files on disk do not match what was written.')
   } catch (e) {
@@ -52,10 +46,9 @@ export function overwrite(dir: string, next: Files, backup: string): { written: 
   return { written: changed.length, deleted: gone.length }
 }
 
-/** Moves a folder to the Trash, so removing a project can be taken back. Never deletes: without a Trash it fails. */
+/** Moves a folder to the Trash or Recycle Bin, so removing a project can be taken back. Never deletes: without one it fails. */
 export function toTrash(dir: string) {
   const instead = process.env.SSD_TRASH // tests must not fill the user's Trash
   if (instead) { mkdirSync(instead, { recursive: true }); renameSync(dir, join(instead, `${basename(dir)}-${Date.now()}`)); return }
-  try { execFileSync('/usr/bin/trash', ['-s', dir], { stdio: 'pipe' }) } catch { /* checked below */ }
-  if (existsSync(dir)) throw new Error(`${dir} could not be moved to the Trash. Nothing was removed; you can move it there yourself in Finder.`)
+  moveToTrash(dir)
 }

@@ -1,5 +1,4 @@
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -7,6 +6,7 @@ import { BUTTON_FILES, readAutoloop, readVenueButtons, readVenues, sameBytes } f
 import { readTranslated, translatedOnly } from '../src/linked.ts'
 import { cueSheet, diffProjects, fixtureChanges, groupsOf, inVenue, applyChanges, shownIn, treeOf, InvalidError, lightAt, membersOf, mergeProjects, packExtra, readSource, seen, unpackExtra, translateFor, Workspace, writeFolder, writeProject, type Changes, type Project } from './helpers.ts'
 import { BAR, CLUB, EMPTY_VENUE, showFiles, tourFiles, writeFiles } from '../../../testkit/show.ts'
+import { ssdIn } from '../../../testkit/ssd.ts'
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'ssd-venues-'))), files = tourFiles(), source = readSource(files), base = source.project, tag = BAR.slice(0, 4).toLowerCase()
 beforeAll(() => { process.env.SSD_SOUNDSWITCH_CLOSED = '1' })
@@ -113,7 +113,7 @@ describe('editing', () => {
     expect(ws.shownButtons(id)).toMatchObject({ colours: { 'look-001': '#FF0000', [`look-${tag}-001`]: '#00FF00' }, modes: { 'look-001': 'press', [`look-${tag}-001`]: 'toggle' } })
   })
   it('is told to agents, and heads can be aimed one venue at a time', () => {
-    const { ws, id } = setup(), ssd = (...a: string[]) => execFileSync('./ssd', a, { cwd: ws.path(id), encoding: 'utf8' }), text = ssd('describe')
+    const { ws, id } = setup(), ssd = ssdIn(ws.path(id)), text = ssd('describe')
     for (const s of ['VENUES', 'GROUPS', 'gr-2  Pars', 'fx-10, gr-3 (Back)', 'control group 1', '127 static looks in Bar']) expect(text).toContain(s)
     expect([ssd('aim', 'all=0/-20', '--venue', 'bar').includes('fx-13'), ssd('aim', 'all=0/-20').includes('fx-13')]).toEqual([false, true])
   }, 30_000)

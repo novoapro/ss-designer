@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +6,7 @@ import { readAutoloop, readLoopIndex, readVenue, sameBytes, writeVenue } from '@
 import { eventCodes, aimAt, ConflictError, cueSheet, headSetup, InvalidError, poseOf, readFolder, readSource, Workspace, writeProject, type Changes, type Files, type Project } from '../src/index.ts'
 import { openFiles } from './helpers.ts'
 import { showFiles } from '../../../testkit/show.ts'
+import { ssdIn } from '../../../testkit/ssd.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'ssd-'))
 const files = showFiles()
@@ -437,7 +437,7 @@ describe('project folder for Claude', () => {
     ws.updateSkills(id); new Workspace(data, kit)
     expect(ws.skills(id)!.outdated).toBe(false)
   })
-  it('replaces the links of earlier versions without touching what they point to', () => {
+  it.skipIf(process.platform === 'win32')('replaces the links of earlier versions without touching what they point to', () => {
     rmSync(at('.claude'), { recursive: true }); rmSync(at('ssd')); mkdirSync(at('.claude/skills'), { recursive: true }); mkdirSync(at('.claude/rules'))
     symlinkSync(join(kit, 'skills/light-designer'), at('.claude/skills/light-designer')); symlinkSync(join(kit, 'rules/shared-rules.md'), at('.claude/rules/shared.md')); symlinkSync(join(kit, 'ssd'), at('ssd'))
     expect(ws.skills(id)).toMatchObject({ outdated: true, edited: [] })
@@ -445,7 +445,7 @@ describe('project folder for Claude', () => {
     expect([linksIn(dir), ws.skills(id)!.outdated, existsSync(join(kit, 'skills/light-designer/SKILL.md')), existsSync(join(kit, 'ssd'))]).toEqual([[], false, true, true])
   })
   it('ssd works from inside the folder and protects edits made in the app', () => {
-    const run = (...a: string[]) => execFileSync('./ssd', a, { cwd: dir, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, SSD_DATA: '/nonexistent' } })
+    const run = ssdIn(dir, { SSD_DATA: '/nonexistent' })
     expect(run('describe')).toContain('fx-31')
     writeFileSync(join(dir, '.claude/rules/extra.md'), 'No red'); expect(run('rules')).toContain('No red')
     ws.apply(id, { rename: { 'loop-001': 'Mine' } }, { source: 'app' })

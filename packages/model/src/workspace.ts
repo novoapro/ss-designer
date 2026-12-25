@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
-import { constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { constants, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import type { z } from 'zod'
 import { forgetButtons, paintButtons, planButtons, shownButtons, wantedButtons, type ButtonColours } from './buttons.ts'
@@ -8,11 +7,12 @@ import { applyChanges, diffProjects, InvalidError, pathOf, type Difference } fro
 import { arranged, fixtureId, same, type Known } from './convert.ts'
 import { parentOf } from './rig.ts'
 import { headSetup } from './direction.ts'
-import { INSIDE, isSoundSwitchProject, overwrite, readTranslated, sameFiles, soundSwitchRunning, stamp, toTrash, translatedOnly } from './linked.ts'
+import { INSIDE, isSoundSwitchProject, overwrite, readTranslated, sameFiles, stamp, toTrash, translatedOnly } from './linked.ts'
 import { arrangeSlots, damaged, repaired } from './repair.ts'
 import { modelKey } from './fixture-type.ts'
 import { aligned, fixtureChanges, mergeProjects, sameShow, type Choice, type MergeConflict } from './merge.ts'
 import { MANUALS, storeManual } from './manuals.ts'
+import { canonical, discard, exchange, folderAt, isBusy, move, patiently, pause, soundSwitchState } from './platform.ts'
 import { installKit, kitStatus, provide, type KitStatus } from './kit.ts'
 import { MOVEMENT_SHAPES, Autoloop, Banks, jsonSchemas, Notes, StaticLook, VenueLists, type Changes, type Project, type VenueInfo } from './schema.ts'
 import { dropEmpty, readSource, mismatch, writeProject, type ExportResult, type Files, type Source, summarise } from './translate.ts'
@@ -90,7 +90,7 @@ export class Workspace {
     mkdirSync(this.root, { recursive: true })
     const at = join(this.root, 'projects.json'), tmp = `${at}.new`, { [id]: _old, ...rest } = this.elsewhere()
     writeFileSync(tmp, json(dir === undefined ? rest : { ...rest, [id]: dir }))
-    renameSync(tmp, at)
+    move(tmp, at)
   }
 
   /**
@@ -155,7 +155,7 @@ export class Workspace {
       this.writeProjectDir(join(tmp, 'project'), source.project)
       mkdirSync(join(tmp, 'history'))
       writeFileSync(join(tmp, 'info.json'), json({ name, importedAt: new Date().toISOString() }))
-      renameSync(tmp, dir)
+      move(tmp, dir)
     } catch (e) { rmSync(tmp, { recursive: true, force: true }); throw e }
     this.remember(id, dir)
     this.updateSkills(id)
@@ -163,10 +163,16 @@ export class Workspace {
 
   private info(id: string) { return JSON.parse(readFileSync(this.dir(id, 'info.json'), 'utf8')) as { name: string; importedAt: string; savedAt?: string; buttons?: ButtonColours } }
 
+  /** Under which id a SoundSwitch project is on the list. */
+  private opened(dir: string): string | undefined {
+    const ours = join(canonical(dir), INSIDE)
+    return this.ids().find((id) => canonical(this.place(id)) === ours)
+  }
+
   /** Works on a SoundSwitch project where it is: our files go in a folder inside it. Opens that folder when it is already there. */
   open(path: string): string {
     const dir = this.soundSwitchFolder(path)
-    const ours = join(dir, INSIDE), known = this.ids().find((id) => realpathSync(this.place(id)) === ours)
+    const ours = join(dir, INSIDE), known = this.opened(dir)
     if (known) return known
     const name = basename(dir).replace(/\.ssproj$/i, '')
     if (existsSync(join(ours, 'info.json'))) {
@@ -207,13 +213,13 @@ export class Workspace {
     const wanted = folderAt(to), dest = /\.ssproj$/i.test(wanted) ? wanted : `${wanted}.ssproj`, parent = dirname(dest)
     if (!existsSync(parent)) throw new NotFoundError(`There is no folder ${parent}.`)
     if (existsSync(dest)) throw new Error(`${dest} already exists. Choose another name for the copy.`)
-    if ((realpathSync(parent) + sep).startsWith(from + sep)) throw new Error('A copy cannot be kept inside the original.')
+    if ((canonical(parent) + sep).startsWith(canonical(from) + sep)) throw new Error('A copy cannot be kept inside the original.')
     const tmp = mkdtempSync(join(parent, '.copying-')), made = join(tmp, basename(dest))
     try {
       cpSync(from, made, { ...COPY, filter: (at) => at !== join(from, INSIDE) })
       if (!sameFiles(readFolder(from, INSIDE), readFolder(made))) throw new Error('The copy does not match the original. SoundSwitch may be saving right now; try again.')
       change?.(made, join(tmp, 'spare'))
-      renameSync(made, dest)
+      move(made, dest)
     } finally { rmSync(tmp, { recursive: true, force: true }) }
     return dest
   }
@@ -224,7 +230,7 @@ export class Workspace {
     const parent = dirname(dir)
     let copyName = `${name} copy`
     for (let n = 2; existsSync(join(parent, `${copyName}.ssproj`)); n++) copyName = `${name} copy ${n}`
-    const base = { name, path: dir, parent, copyName, changedAt: statSync(join(dir, 'SoundSwitchVenues.bin')).mtime.toISOString(), openAs: this.ids().find((id) => realpathSync(this.place(id)) === ours), hasWork: existsSync(join(ours, 'info.json')) }
+    const base = { name, path: dir, parent, copyName, changedAt: statSync(join(dir, 'SoundSwitchVenues.bin')).mtime.toISOString(), openAs: this.opened(dir), hasWork: existsSync(join(ours, 'info.json')) }
     try { return { ...base, ...summarise(dir) } } catch (e) { return { ...base, problem: (e as Error).message } }
   }
 
@@ -296,7 +302,7 @@ export class Workspace {
     const mark = this.incomingMark(id)
     if (!mark) return undefined
     const { project: now, source } = this.readNow(id), was = this.readSaved(id).project
-    const about = { mark, running: soundSwitchRunning(), fixtures: fixtureChanges(was.venue, now.venue), changes: diffProjects(was, aligned(was, now)) }
+    const about = { mark, running: soundSwitchState() === 'open', fixtures: fixtureChanges(was.venue, now.venue), changes: diffProjects(was, aligned(was, now)) }
     const { conflicts, notes } = mergeProjects(was, this.load(id), now, {}, (v) => source.venues.find((x) => x.guid === v)?.trackList?.next)
     return { ...about, conflicts, notes }
   }
@@ -325,7 +331,7 @@ export class Workspace {
     const changed = this.outside(id) === 'changed'
     let unsaved = true, repair = false
     try { const now = this.readNow(id), mine = this.load(id); unsaved = !!mismatch(now.project, mine); repair = arrangeSlots(mine) !== mine || damaged(readTranslated(path), now.files); unsaved ||= this.buttons(id, mine).changed > 0 } catch { /* unreadable: certainly not what is here */ }
-    return { path, running: soundSwitchRunning(), changed, unsaved, repair, savedAt: this.info(id).savedAt }
+    return { path, running: soundSwitchState() === 'open', changed, unsaved, repair, savedAt: this.info(id).savedAt }
   }
 
   /** Loops may move to other slots on export, but not to other places in their bank, so this holds for both. */
@@ -342,7 +348,9 @@ export class Workspace {
   save(id: string, allow: { running?: boolean; changed?: boolean } = {}): { path: string; backup: string; written: number; deleted: number; buttons: number; note?: string } { return this.alone(id, () => this.doSave(id, allow)) }
   private doSave(id: string, allow: { running?: boolean; changed?: boolean }): { path: string; backup: string; written: number; deleted: number; buttons: number; note?: string } {
     const path = this.needTarget(id)
-    if (!allow.running && soundSwitchRunning()) throw new BlockedError('running', 'SoundSwitch is running. If this project is open there, it can write its own version back over yours. Quit SoundSwitch before exporting.')
+    const running = allow.running ? 'closed' : soundSwitchState()
+    if (running === 'unknown') throw new BlockedError('running', 'This app could not find out whether SoundSwitch is running. If this project is open there, it can write its own version back over yours. Make sure SoundSwitch is closed before exporting.')
+    if (running === 'open') throw new BlockedError('running', 'SoundSwitch is running. If this project is open there, it can write its own version back over yours. Quit SoundSwitch before exporting.')
     const state = this.outside(id)
     if (state === 'changed' && !allow.changed) throw new BlockedError('changed', 'The SoundSwitch project was changed since you opened it or last exported to it. Import those changes first, so they are not lost.')
     if (state === 'rewritten') this.pull(id, {}, 'SoundSwitch rewrote its files; nothing in them changed')
@@ -377,13 +385,16 @@ export class Workspace {
       } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' }
     }
     for (;;) {
-      try { writeFileSync(at, String(process.pid), { flag: 'wx' }); break } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e }
-      if (!alive()) rmSync(at, { force: true })
+      try { writeFileSync(at, String(process.pid), { flag: 'wx' }); break } catch (e) {
+        if (isBusy(e) && Date.now() < until) { pause(40); continue } // the other one is removing it right now
+        if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+      }
+      if (!alive()) patiently(() => rmSync(at, { force: true }))
       else if (Date.now() > until) throw new ConflictError('Something else is still working on this project. Try again in a moment.')
-      else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40)
+      else pause(40)
     }
     this.holding.add(id)
-    try { return work() } finally { this.holding.delete(id); rmSync(at, { force: true }) }
+    try { return work() } finally { this.holding.delete(id); patiently(() => rmSync(at, { force: true })) }
   }
 
   /** Makes these the SoundSwitch files this project is based on, and `next` its content. */
@@ -399,9 +410,8 @@ export class Workspace {
   private replaceFolder(id: string, folder: string, files: Files) {
     const tmp = mkdtempSync(this.dir(id, '.files-')), live = join(this.place(id), folder)
     writeFolder(join(tmp, 'new'), files)
-    if (existsSync(live)) renameSync(live, join(tmp, 'old'))
-    renameSync(join(tmp, 'new'), live)
-    rmSync(tmp, { recursive: true, force: true })
+    exchange(live, join(tmp, 'new'), join(tmp, 'old'))
+    discard(tmp)
   }
 
   /** What this project calls its venues. An earlier version may have written down the wrong one, so then it is worked out again. */
@@ -522,7 +532,7 @@ export class Workspace {
     const tmp = mkdtempSync(this.dir(id, 'history', '.new-'))
     cpSync(this.dir(id, 'project'), join(tmp, 'project'), COPY)
     writeFileSync(join(tmp, 'change-set.json'), json(set))
-    renameSync(tmp, this.dir(id, 'history', set.id))
+    move(tmp, this.dir(id, 'history', set.id))
     return set
   }
 
@@ -565,10 +575,9 @@ export class Workspace {
   private swap(id: string, write: (dir: string) => void) {
     const tmp = mkdtempSync(this.dir(id, '.next-')), old = `${tmp}-old`, live = this.dir(id, 'project')
     try { write(join(tmp, 'project')) } catch (e) { rmSync(tmp, { recursive: true, force: true }); throw e }
-    renameSync(live, old)
-    renameSync(join(tmp, 'project'), live)
-    rmSync(tmp, { recursive: true, force: true })
-    rmSync(old, { recursive: true, force: true })
+    try { exchange(live, join(tmp, 'project'), old) } catch (e) { discard(tmp); throw e }
+    discard(tmp)
+    discard(old)
   }
 
   /** What a change set did. Without an id, the latest one. */
@@ -608,8 +617,6 @@ function storable(p: Project) {
   look('banks.json', Banks, p.banks); look('notes.json', Notes, p.notes); look('venue.json', VenueLists, p.venue)
   if (issues.length) throw new InvalidError('Nothing was imported, because the SoundSwitch project has something in it that this app cannot hold.', issues)
 }
-
-const folderAt = (path: string) => resolve(path.trim().replace(/^~(?=\/|$)/, homedir()))
 
 /** Notes about things that are gone would be refused, so only those that still apply stay. Undo has the rest. */
 function withNotes(p: Project, mine: Project): Project {

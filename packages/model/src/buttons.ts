@@ -1,5 +1,6 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { move } from './platform.ts'
 import { BUTTON_FILES, readButtons, readVenueButtons, sameBytes, writeButtons, writeVenueButtons, type Button } from '@ssd/codec'
 import type { Project } from './schema.ts'
 
@@ -87,5 +88,5 @@ export function paintButtons(dir: string, plan: ButtonPlan, backup: string) {
   const old = join(backup, FOLDER)
   mkdirSync(old, { recursive: true })
   for (const name of plan.files.keys()) if (existsSync(join(dir, FOLDER, name))) copyFileSync(join(dir, FOLDER, name), join(old, name))
-  for (const [name, bytes] of plan.files) { writeFileSync(join(old, `${name}.new`), bytes); renameSync(join(old, `${name}.new`), join(dir, FOLDER, name)) }
+  for (const [name, bytes] of plan.files) { writeFileSync(join(old, `${name}.new`), bytes); move(join(old, `${name}.new`), join(dir, FOLDER, name)) }
 }

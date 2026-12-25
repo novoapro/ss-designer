@@ -6,7 +6,7 @@
 
 <p align="center">Design autoloops, static looks, positions and attribute cues for SoundSwitch in your browser, by hand or with an AI agent.</p>
 
-SS Designer translates a SoundSwitch project into readable, validated JSON, and back. You edit it in a web app that runs on your Mac; an agent such as Claude Code can edit the same project with you, through the `ssd` command and the skills in `skills/`.
+SS Designer translates a SoundSwitch project into readable, validated JSON, and back. You edit it in a web app that runs on your own computer; an agent such as Claude Code can edit the same project with you, through the `ssd` command and the skills in `skills/`.
 
 ![The autoloops of a project: four banks of 32 pads, each with its colours and button colour](assets/Screenshot3.png)
 
@@ -27,7 +27,7 @@ SS Designer translates a SoundSwitch project into readable, validated JSON, and 
 
 | | |
 |---|---|
-| A Mac | macOS 15 or newer is recommended, because removing a project uses its built-in `trash` command. **Windows and Linux are not supported**: the app could not tell there whether SoundSwitch is open |
+| A Mac or a Windows PC | On a Mac, macOS 15 or newer is recommended, because removing a project uses its built-in `trash` command. **Windows 10 and 11 are experimental**: not yet tried together with SoundSwitch for Windows, so work on a copy there. Linux is not supported |
 | [Node.js](https://nodejs.org) | 22.12 or newer; `node -v` shows yours. It includes `npm` |
 | [Git](https://git-scm.com) | Or download the code as a ZIP from GitHub |
 | SoundSwitch | With at least one project, whose lights are already set up. Developed with version 2.11.2 |
@@ -48,13 +48,13 @@ SS Designer translates a SoundSwitch project into readable, validated JSON, and 
 
     npm start
 
-Wait for `SS Designer is running at http://localhost:4170`, then open <http://localhost:4170> in your browser. Leave the Terminal window open while you work. Ctrl C stops the app; everything you saved stays.
+Wait for `SS Designer is running at http://localhost:4170`, then open <http://localhost:4170> in your browser. Leave the Terminal (on Windows: PowerShell) window open while you work. Ctrl C stops the app; everything you saved stays.
 
-**4. Open a project.** The first page lists the projects in `~/Music/SoundSwitch`. **Choose another folder** opens any other folder that ends in `.ssproj`. For your first try choose **A working copy**, so the original is never changed.
+**4. Open a project.** The first page lists the projects in `~/Music/SoundSwitch`, on Windows `Music\SoundSwitch` in your user folder. **Choose another folder** opens any other folder that ends in `.ssproj`. For your first try choose **A working copy**, so the original is never changed.
 
 **5. Change something and export it.** Edit a loop, press **Save**, and quit SoundSwitch. Then open **Export to SoundSwitch** in the app and press **Export**. Open the project in SoundSwitch to see the result.
 
-**6. Optional: design with an agent.** [Install Claude Code](https://code.claude.com/docs) and sign in. In the app, press **Work with Claude**, copy the command, and run it in a new Terminal window. See [With an agent](#with-an-agent).
+**6. Optional: design with an agent.** [Install Claude Code](https://code.claude.com/docs) and sign in. In the app, press **Work with Claude**, copy the command, and run it in a new Terminal or PowerShell window. See [With an agent](#with-an-agent).
 
 The app only listens on your own computer and does not send your projects anywhere. An agent does send what it reads to its provider. Only open projects from people you trust: a `.ssproj` can contain an `ss-designer/` folder, and an agent follows the instructions in it.
 
@@ -70,7 +70,7 @@ When a project has older AI skills, the app offers to update them.
 
 ### Settings
 
-Set these in front of the command when you need them, for example `PORT=5000 npm start`.
+Set these in front of the command when you need them, for example `PORT=5000 npm start`. In PowerShell: `$env:PORT=5000; npm start`.
 
 | Variable | What it sets | Normally |
 |---|---|---|
@@ -83,9 +83,11 @@ Set these in front of the command when you need them, for example `PORT=5000 npm
 | What you see | What to do |
 |---|---|
 | `Could not start on port 4170` | The app is already running in another window, or something else uses the port. Stop that, or start with another `PORT` |
-| `command not found: npm` | Install Node.js, then open a new Terminal window |
+| `command not found: npm` | Install Node.js, then open a new Terminal or PowerShell window |
+| PowerShell says `running scripts is disabled on this system` | Type `npm.cmd` instead of `npm`: `npm.cmd install`, `npm.cmd start` |
 | Your project is not on the first page | Press **Choose another folder**, or paste the path of the `.ssproj` folder |
-| Export says SoundSwitch is running | Quit SoundSwitch completely (Cmd Q), then export again |
+| Export says SoundSwitch is running | Quit SoundSwitch completely (Cmd Q; on Windows close its window), then export again. On Windows the app tells it apart from the audio device switcher that is also called SoundSwitch; if it still mistakes another program for it, press **Export anyway** |
+| Windows says a file is in use | Close editors and File Explorer windows that show the project, then try again |
 | `./ssd` in a project says a file is missing | This folder was moved. Start the app once from its new place, then open the project again |
 
 ## Where a project is kept
@@ -132,9 +134,9 @@ Loops may get another slot number on export: SoundSwitch keeps the first 8 loops
 
 Export refuses to run while there are changes that were not imported. `./ssd export --overwrite` skips that; the backup then has the only copy of them.
 
-`data/projects.json` is only the list of opened projects. If you move or rename a project in Finder, open it again from its new place.
+`data/projects.json` is only the list of opened projects. If you move or rename a project in Finder or File Explorer, open it again from its new place.
 
-**Removing a project:** press **Remove** on its card on the first page, or run `./ssd remove <id>`. The `ss-designer/` folder goes to the Trash with its notes, history and backups. SoundSwitch's own files are never touched. A project can also just be taken off the list (`--keep-files`).
+**Removing a project:** press **Remove** on its card on the first page, or run `./ssd remove <id>`. The `ss-designer/` folder goes to the Trash (Recycle Bin on Windows) with its notes, history and backups. On a drive without a Recycle Bin, such as a USB stick, nothing is removed and the app tells you. SoundSwitch's own files are never touched. A project can also just be taken off the list (`--keep-files`).
 
 **Coming back later:** run `npm start` in this folder again and open the same address. The first page lists every opened project with its saved changes.
 
@@ -146,7 +148,7 @@ You say what you want in your own words; the agent reads your rig, designs, chec
 
 **1. Describe your rig.** On the **Venue** page, give each light a name and say where it stands, such as "left, seen from the dance floor". Say how the moving heads are mounted, and add the manual or a photo of the DMX map under **Brand and model**. The agent asks for what it cannot find, so this saves questions.
 
-**2. Start the agent in the project's own folder.** In the app, press **Work with Claude**, then **Copy command**, and paste it in a new Terminal window. It looks like this:
+**2. Start the agent in the project's own folder.** In the app, press **Work with Claude**, then **Copy command**, and paste it in a new Terminal or PowerShell window. It looks like this:
 
     cd "/Users/you/Music/SoundSwitch/My Show.ssproj/ss-designer" && claude
 

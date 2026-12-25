@@ -13,6 +13,8 @@ To design something new or restyle it, also load the `light-designer` skill (`..
 
 Run it as `./ssd` in the project folder. `./ssd --help` lists every command. Follow the project's `CLAUDE.md` and `.claude/rules/`, which say what may be changed.
 
+On Windows `./ssd` works the same in PowerShell and Git Bash. In PowerShell, leave double quotes out of a request, and write changes files with your file tool: `>` and pipes can damage letters such as é, so never apply what they wrote.
+
 ## Steps
 
 1. `ssd describe`: fixtures and what each can do, positions, attribute cues, banks, free slots and the user's notes. Always start here. If there is no `./ssd` where you are, ask the user to open the project in the app and start you with the command shown there under Work with Claude.
@@ -126,7 +128,7 @@ In the app, the user reads a loop by shape and colour: a pin is a position, a he
 ```
 
 - `lengthBeats` is 32, 64, 128, 256 or 512 (8, 16, 32, 64 or 128 bars). Use 64 unless the request suggests otherwise. Lengthening an existing loop leaves the new part empty until you fill it; when shortening, remove what no longer fits. It follows the music's tempo, so think in beats, never seconds. Beat 0 is the first beat; bar N starts at beat (N-1)*4.
-- **`main` drives every fixture**, including the laser and the light on an LED smoke machine. To keep one dark, give it a track that is active for the whole loop with points at 0 percent. A fixture in `tracks` overrides it: colour wherever it has a colour block, intensity only inside its `active` ranges.
+- **`main` drives every fixture**, including the laser and the light on an LED smoke machine. To keep one dark, give it a track that is active for the whole loop with points at 0 percent. A fixture in `tracks` overrides it: colour wherever it has a colour block, intensity only inside its `active` ranges. Everywhere else it follows `main` (or its group's track first), so write only what differs: never copy the pattern of `main` into tracks, and leave out a track that would do the same.
 - **Intensity ramps** from point to point. For a sudden change put two points on the same beat: `{"beat":4,"percent":0},{"beat":4,"percent":100}`. For a steady level, one point at 0 and one at the end.
 - **Colour** fades from `start` to `end`; repeat the colour for a solid block. Blocks must be in time order and not overlap.
 - **White, amber and UV** are LEDs that some lights have next to red, green and blue. `describe` lists them under `can do` ("white with the colour"). They belong to the colour: add `startExtra` and `endExtra` to a block, or `colourExtra` to a light in a look, with `white`, `amber` and `uv` from 0 to 255: `{ "from": 0, "to": 16, "start": "#FF0000", "end": "#000000", "startExtra": { "white": 120 }, "endExtra": { "uv": 255 } }`.

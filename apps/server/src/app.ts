@@ -1,5 +1,5 @@
 import { FormatError } from '@ssd/codec'
-import { BlockedError, ConflictError, InvalidError, NotFoundError, type Changes, type Choice, type Workspace } from '@ssd/model'
+import { BlockedError, ConflictError, fileName, InvalidError, NotFoundError, type Changes, type Choice, type Workspace } from '@ssd/model'
 import express, { type ErrorRequestHandler } from 'express'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -23,7 +23,7 @@ export function createApp(ws: Workspace, webDir?: string) {
 
   app.get('/api/projects', (_q, res) => void res.json(ws.list()))
   const text = (v: unknown, what: string) => { if (typeof v !== 'string' || !v.trim()) throw new Error(`${what} is required.`); return v }
-  const copyTo = (b: { folder?: unknown; name?: unknown } | undefined) => join(text(b?.folder, 'folder'), text(b?.name, 'name').trim().replace(/[/:]/g, '-'))
+  const copyTo = (b: { folder?: unknown; name?: unknown } | undefined) => join(text(b?.folder, 'folder'), fileName(text(b?.name, 'name')))
   app.get('/api/soundswitch', (_q, res) => void res.json(findProjects().map((path) => ws.glance(path))))
   app.post('/api/soundswitch/glance', express.json(), (req, res) => void res.json(ws.glance(text(req.body?.path, 'path'))))
   app.post('/api/soundswitch/copy', express.json(), (req, res) => void res.json({ id: ws.copy(text(req.body?.path, 'path'), copyTo(req.body)) }))

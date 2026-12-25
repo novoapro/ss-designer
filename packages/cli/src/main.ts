@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { attributesOf } from '@ssd/codec'
-import { aimAt, cueSheet, directionText, eventCodes, findVenue, fixtureId, groupsOf, guessType, headSetup, poseOf, InvalidError, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, meaningOf, modelKey, MOVEMENT_SHAPES, said, readFolder, venueOf, venuesOf, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
+import { aimAt, cueSheet, directionText, eventCodes, findVenue, fixtureId, groupsOf, guessType, headSetup, poseOf, InvalidError, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, meaningOf, modelKey, MOVEMENT_SHAPES, said, readFolder, readText, TRASH, venueOf, venuesOf, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
 
 const HELP = `ssd - work on SoundSwitch projects in readable form
 
@@ -46,7 +46,7 @@ const HELP_INSIDE = (() => {
 const HERE = resolve(import.meta.dirname, '../../..')
 const cwd = process.env.INIT_CWD ?? process.cwd()
 /** Set when ssd was started through the link inside a project folder. */
-const inside = process.env.SSD_HERE
+const inside = process.env.SSD_HERE && resolve(process.env.SSD_HERE)
 const ws = new Workspace(inside ? dirname(inside) : process.env.SSD_DATA ?? join(HERE, 'data'), HERE)
 
 /** The app's own list, for commands that are not about the project this was started in. */
@@ -154,7 +154,7 @@ function run() {
     }
     case 'remove': {
       const keepFiles = values['keep-files'] === true, r = home().remove(need('the project id, as "ssd projects" lists it'), { keepFiles })
-      console.log(keepFiles ? `Taken off the list. Its files are still in ${r.path}` : `Moved to the Trash: ${r.path}`)
+      console.log(keepFiles ? `Taken off the list. Its files are still in ${r.path}` : `Moved to the ${TRASH}: ${r.path}`)
       return r.soundSwitch ? console.log(`The SoundSwitch project was not changed: ${r.soundSwitch}`) : undefined
     }
     case 'projects': return home().list().forEach((p) => console.log(`${p.id}  ${p.name}  ${p.path}${p.problem ? `  CANNOT BE OPENED: ${p.problem}` : ''}`))
@@ -209,7 +209,7 @@ function run() {
     case 'begin': { need('the request, in quotes'); const s = ws.begin(project(), positionals.slice(1).join(' ')); return console.log(`Change set ${s.id} started.`) }
     case 'apply': {
       const from = need('a JSON file')
-      const changes = JSON.parse(readFileSync(from === '-' ? 0 : resolve(cwd, from), 'utf8')) as Changes
+      const changes = JSON.parse(readText(from === '-' ? 0 : resolve(cwd, from))) as Changes
       printIssues(ws.apply(project(), changes))
       return console.log('Applied. Run "ssd diff" to review.')
     }

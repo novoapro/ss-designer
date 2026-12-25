@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, type Glance, type ProjectSummary, type SoundSwitchStatus } from '../api'
 import { Dialog } from '../dialog'
 import { Logo } from '../shell'
+import { EXAMPLE, TRASH } from '../system'
 import { ago, Icon } from '../ui'
 
 function Card({ p, open, removed }: { p: ProjectSummary; open: () => void; removed: (text: string) => void }) {
@@ -9,7 +10,7 @@ function Card({ p, open, removed }: { p: ProjectSummary; open: () => void; remov
   const ask = () => { setAsking(true); setError(''); setLive(undefined); api.soundSwitch(p.id).then(setLive, () => setLive(null)) }
   const remove = async (keep: boolean) => {
     setBusy(true); setError('')
-    try { await api.remove(p.id, keep); removed(keep ? `${p.name} is off the list. Open its folder again to bring it back.` : `${p.name} was moved to the Trash. Your SoundSwitch project was not changed.`) }
+    try { await api.remove(p.id, keep); removed(keep ? `${p.name} is off the list. Open its folder again to bring it back.` : `${p.name} was moved to the ${TRASH}. Your SoundSwitch project was not changed.`) }
     catch (e) { setError((e as Error).message); setBusy(false) }
   }
   const changes = `${p.changeSets} saved change${p.changeSets === 1 ? '' : 's'}`
@@ -18,8 +19,8 @@ function Card({ p, open, removed }: { p: ProjectSummary; open: () => void; remov
       <button className="plain open" disabled={!!p.problem} onClick={open}><h2>{p.name}</h2>{p.problem ? <p className="warn">This app cannot open it: {p.problem}</p> : <><span className="stats"><span><b>{p.autoloops}</b> autoloops</span><span><b>{p.staticLooks}</b> static looks</span></span>
         <p className="muted">{p.changeSets ? `${changes}, last ${ago(p.changedAt)}` : `Opened ${ago(p.importedAt)}, no changes yet`}</p></>}<small title={p.soundSwitch ?? p.path}><bdi>{p.soundSwitch ?? p.path}</bdi></small><Icon name="chevron" /></button>
       <button className="plain remove" aria-label={`Remove ${p.name}`} onClick={ask}>Remove</button>
-      {asking && <Dialog title={`Remove ${p.name}?`} danger busy={busy} onCancel={() => setAsking(false)} actions={<><button disabled={busy} onClick={() => void remove(true)}>Only take off this list</button><button className="danger" disabled={busy || live === undefined} onClick={() => void remove(false)}>Move to Trash</button></>}>
-        <p>The readable version, its notes, history and backups go to the Trash. Your SoundSwitch project stays as it is.</p>
+      {asking && <Dialog title={`Remove ${p.name}?`} danger busy={busy} onCancel={() => setAsking(false)} actions={<><button disabled={busy} onClick={() => void remove(true)}>Only take off this list</button><button className="danger" disabled={busy || live === undefined} onClick={() => void remove(false)}>Move to {TRASH}</button></>}>
+        <p>The readable version, its notes, history and backups go to the {TRASH}. Your SoundSwitch project stays as it is.</p>
         {live?.unsaved && <p className="warn">It has changes you have not exported to SoundSwitch.</p>}
         <small>{p.path}</small>{error && <p className="banner error" role="alert">{error}</p>}
       </Dialog>}
@@ -72,7 +73,7 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
       {!found.length && <p className="muted">Choose its folder, which ends in .ssproj. You then choose between a working copy and the project itself.</p>}
       <div className="row wrap"><button className={found.length ? '' : 'primary'} disabled={busy} onClick={() => void pick()}><Icon name="folder" />{found.length ? 'Choose another folder' : 'Choose a folder'}</button></div>
       <details><summary>Type the path instead</summary>
-        <form className="row" onSubmit={(e) => { e.preventDefault(); void look(path) }}><input aria-label="Project folder path" placeholder="/Users/you/Music/SoundSwitch/Home.ssproj" value={path} onChange={(e) => setPath(e.target.value)} /><button disabled={busy || !path.trim()}>Open path</button></form></details>
+        <form className="row" onSubmit={(e) => { e.preventDefault(); void look(path) }}><input aria-label="Project folder path" placeholder={EXAMPLE} value={path} onChange={(e) => setPath(e.target.value)} /><button disabled={busy || !path.trim()}>Open path</button></form></details>
     </section>
   )
   return (

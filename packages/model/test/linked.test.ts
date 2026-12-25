@@ -1,5 +1,4 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it } from 'vitest'
@@ -7,6 +6,7 @@ import { readVenues } from '@ssd/codec'
 import { readTranslated, sameFiles, overwrite } from '../src/linked.ts'
 import { BlockedError, readFolder, readSource, translateFor, Workspace, writeFolder } from './helpers.ts'
 import { showFiles, writeFiles } from '../../../testkit/show.ts'
+import { ssdIn } from '../../../testkit/ssd.ts'
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'ssd-linked-')))
 beforeAll(() => { process.env.SSD_TRASH = join(root, 'trash'); process.env.SSD_SOUNDSWITCH_CLOSED = '1' })
@@ -82,13 +82,17 @@ it('never overwrites changes made in SoundSwitch without being told to', () => {
   expect([nameIn(project), nameIn(r.backup)]).toEqual(['Mine', 'Theirs'])
 })
 
-it('stops while SoundSwitch is running', () => {
+it.skipIf(process.platform === 'win32')('stops while SoundSwitch is running, or when that cannot be found out', () => {
   const { project, ws } = setup(), id = ws.open(project), bin = join(root, 'bin'), path = process.env.PATH
   mkdirSync(bin); writeFileSync(join(bin, 'pgrep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
   delete process.env.SSD_SOUNDSWITCH_CLOSED; process.env.PATH = `${bin}:${path}`
   try {
     expect(() => ws.save(id)).toThrow(/SoundSwitch is running/)
+    writeFileSync(join(bin, 'pgrep'), '#!/bin/sh\nexit 3\n', { mode: 0o755 })
+    expect(() => ws.save(id)).toThrow(/could not find out/)
     expect(ws.save(id, { running: true }).path).toBe(project)
+    writeFileSync(join(bin, 'pgrep'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    expect(ws.save(id).path).toBe(project)
   } finally { process.env.PATH = path; process.env.SSD_SOUNDSWITCH_CLOSED = '1' }
 })
 
@@ -112,7 +116,7 @@ it('opens only .ssproj folders, and lists them again after a restart', () => {
 
 it('ssd works from the folder inside the SoundSwitch project', () => {
   const { project, data } = setup(), kit = join(import.meta.dirname, '../../..'), id = new Workspace(data, kit).open(project), cwd = join(project, 'ss-designer')
-  const ssd = (...a: string[]) => execFileSync('./ssd', a, { cwd, encoding: 'utf8' })
+  const ssd = ssdIn(cwd)
   expect(statSync(join(cwd, '.claude/skills/light-designer/SKILL.md')).isFile()).toBe(true)
   ssd('begin', 'x'); writeFileSync(join(root, 'c.json'), '{"rename":{"loop-001":"Agent"}}'); ssd('apply', join(root, 'c.json'))
   const help = ssd('--help')
