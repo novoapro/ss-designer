@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import type { Part } from './extra.ts'
+import { Body, ChannelUse } from './body.ts'
 import { FIXTURE_TYPES } from './fixture-type.ts'
+import { Place, Room } from './room.ts'
 
 export const BEATS_PER_BAR = 4
 /** The lengths SoundSwitch offers for a new autoloop. */
@@ -102,6 +104,7 @@ const FixtureNote = z.strictObject({
   tiltRange: z.number().min(90).max(360).optional().describe('Degrees the head tilts over the whole tilt channel; 270 when missing'),
   frontPan: percent.optional().describe('Pan value at which the head faces the room; estimated when missing'),
   panReversed: z.boolean().optional().describe('More pan turns the other way than usual'),
+  place: Place.optional(),
 })
 const link = z.string().regex(/^https?:\/\/\S+$/i, 'must be a web address that starts with https:// or http://')
 const ModelNote = z.strictObject({
@@ -111,6 +114,8 @@ const ModelNote = z.strictObject({
   manual: link.optional().describe('Web address of the user manual that has the DMX map'),
   dmxMap: z.string().optional().describe('The DMX map as the manual gives it, as text'),
   dmxMapFiles: z.array(z.string().regex(/^[a-z0-9-]+\.(png|jpg|gif|webp|pdf)$/, 'must be the name of a file in manuals/')).optional().describe('Pictures or PDFs of the DMX map, in manuals/ next to the project folder'),
+  body: Body.optional(),
+  channels: z.record(z.string(), ChannelUse).optional().describe('Attribute name to what its values do, from the DMX map. The preview and the 3D view show gobos, prisms, white LEDs, built-in programs, motors, lasers and smoke by it'),
 })
 export const Notes = z.strictObject({
   schema: z.literal('notes/v1'),
@@ -122,6 +127,7 @@ export const Notes = z.strictObject({
   palette: z.array(z.strictObject({ name, colour, extra })).default([]).describe("The user's own colours"),
   eventColours: z.record(z.string(), colour).optional().describe('Position id, attribute cue id or movement shape to its colour on the timeline of this app. Never a colour of light'),
   fixtureOrder: z.array(z.string()).default([]).describe('Fixture ids in the order the app shows them; any others follow'),
+  rooms: z.record(z.string(), Room).optional().describe('Venue id to the room for the 3D view'),
   manualFixtures: z.array(z.strictObject({
     name, dmxStart: z.int().min(1).max(512),
     channels: z.array(z.strictObject({ channel: z.int().min(1).max(512), function: z.string().min(1) })),

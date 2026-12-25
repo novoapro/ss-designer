@@ -67,6 +67,13 @@ export function lightAt(venue: Pick<VenueInfo, 'fixtures' | 'groups'>, loop: Aut
   }
 }
 
+/** How fast a light strobes at a beat, in percent; 0 when it does not. Found on the same tracks as whether it does. */
+export function strobeAt(venue: Pick<VenueInfo, 'fixtures' | 'groups'>, loop: Autoloop, f: Fixture, beat: number): number {
+  if (!f.capabilities.strobe) return 0
+  const b = [...tracksFor(venue, loop, f.id).map((t) => t.strobe), loop.main.strobe].map((l) => l?.find((r) => r.from <= beat && r.to > beat)).find(Boolean)
+  return b ? b.start + ((b.end - b.start) * (beat - b.from)) / (b.to - b.from) : 0
+}
+
 const PATHS: Record<Move['shape'], (a: number) => [number, number]> = {
   circle: (a) => [Math.cos(a), Math.sin(a)], 'scan-horizontal': (a) => [Math.sin(a), 0], 'scan-vertical': (a) => [0, Math.sin(a)], 'oval-horizontal': (a) => [Math.cos(a), Math.sin(a) / 2], 'oval-vertical': (a) => [Math.cos(a) / 2, Math.sin(a)],
   'figure-8-horizontal': (a) => [Math.sin(a), Math.sin(2 * a) / 2], 'figure-8-vertical': (a) => [Math.sin(2 * a) / 2, Math.sin(a)], square: (a) => [clamp(1.4 * Math.cos(a), -1, 1), clamp(1.4 * Math.sin(a), -1, 1)],

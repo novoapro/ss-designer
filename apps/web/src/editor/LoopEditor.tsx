@@ -26,7 +26,7 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
   const [view] = useState(() => { const key = `${location.hash.split('/')[0]}/${loop.id}`, v = views.get(key) ?? { snap: 1, zoom: 1, beat: 0, scroll: { left: 0, top: 0 }, toggled: {}, things: new Set<string>() }; views.set(key, v); return v })
   const [snap, setSnap] = useState(view.snap), [zoom, setZoom] = useState(view.zoom)
   const [json, setJson] = useState<string>(), [issues, setIssues] = useState<Issue[]>([]), [note, setNote] = useState('')
-  const [grow, setGrow] = useState<number>(), [about, setAbout] = useState(false), [random, setRandom] = useState(false)
+  const [grow, setGrow] = useState<number>(), [about, setAbout] = useState(false), [random, setRandom] = useState(false), [deep, setDeep] = useState(() => !!localStorage.getItem('ssd-deep'))
   const [playhead] = useState(() => { const p = new Playhead(); p.length = loop.lengthBeats; p.beat = view.beat; return p })
   const playing = usePlaying(playhead), bpm = useBpm(playhead)
   const clipboard = useRef<Item[]>([])
@@ -233,9 +233,10 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
       }} />}
       {grow && <Dialog title={`Make the loop ${grow / 4} bars long`} onCancel={() => setGrow(undefined)} actions={<><button onClick={() => resize(grow, false)}>Leave them empty</button><button className="primary" onClick={() => resize(grow, true)}>Repeat the first {length / 4} bars</button></>}><p>What should fill bars {length / 4 + 1} to {grow / 4}?</p></Dialog>}
       {json !== undefined ? <section className="json"><textarea aria-label="Loop JSON" spellCheck={false} value={json} onChange={(e) => setJson(e.target.value)} /><div className="row"><button className="primary" onClick={useJson}>Use this JSON</button><button onClick={() => { setJson(undefined); setIssues([]) }}>Cancel</button></div></section> : <>
-        <Stage project={project} loop={current} playhead={playhead} tree={tree} />
+        <Stage project={project} loop={current} playhead={playhead} tree={tree} deep={deep} />
         <div className="above">
           <Filter project={project} tree={tree} items={items.filter((i) => tracks.has(i.owner))} chosen={chosen} hidden={{ lights: hidden, kinds: away, things }} onChange={filter} />
+          <button aria-pressed={deep} title="Show the loop in your room, in 3D" onClick={() => { setDeep(!deep); localStorage.setItem('ssd-deep', deep ? '' : '1') }}><Icon name="live" />3D</button>
           <button title="Fill bars with random colours, intensity or strobes" onClick={() => { playhead.stop(); setRandom(true) }}><Icon name="dice" />Random</button>
         </div>
         <div className="workspace">

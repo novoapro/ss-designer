@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { attributesOf } from '@ssd/codec'
-import { aimAt, cueSheet, directionText, eventCodes, findVenue, fixtureId, groupsOf, guessType, headSetup, poseOf, InvalidError, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, meaningOf, modelKey, MOVEMENT_SHAPES, said, readFolder, readText, TRASH, venueOf, venuesOf, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
+import { aimAt, cueSheet, directionText, eventCodes, findVenue, fixtureId, groupsOf, guessType, headSetup, holderOf, poseOf, rangeText, spotsOf, InvalidError, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, meaningOf, modelKey, MOVEMENT_SHAPES, said, readFolder, readText, TRASH, venueOf, venuesOf, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
 
 const HELP = `ssd - work on SoundSwitch projects in readable form
 
@@ -93,6 +93,7 @@ function describe(p: Project, channels: Map<string, string>, folder: string): st
     if (m?.dmxMap) out.push('      DMX map from the user:', ...m.dmxMap.trimEnd().split('\n').map((l) => `        | ${l}`))
     if (m?.dmxMapFiles) out.push(`      pictures of the DMX map, from the user (open them): ${m.dmxMapFiles.map((f) => relative(cwd, join(folder, MANUALS, f))).join(', ')}`)
     if (m?.manual) out.push(`      manual: ${m.manual}`)
+    for (const [name, use] of Object.entries(m?.channels ?? {})) out.push(`      ${name} does: ${use.does}${use.ranges?.length ? `; ${use.ranges.map(rangeText).join(', ')}` : ''}`)
   }
   out.push('', 'FIXTURES')
   for (const f of v.fixtures) {
@@ -103,6 +104,8 @@ function describe(p: Project, channels: Map<string, string>, folder: string): st
     out.push(`      attributes (cues and static looks, 0-255): ${f.attributes.map((a) => a.name).join(', ') || 'none'}`, `      channels: ${channels.get(f.id)}`)
     const head = c.position ? headSetup(v, p.notes, f.id) : undefined
     if (head) out.push(`      mounted: ${head.mount === 'hanging' ? 'hanging upside down' : 'standing on its base'}${n?.mount ? '' : ' (assumed, not confirmed by the user)'}; faces the room at pan ${head.frontPan}%${n?.mount ? '' : ' (estimated)'}`)
+    const room = p.notes.rooms?.[f.venue ?? v.id], on = room && holderOf(room, f.id)
+    if (on) { const spots = spotsOf(on), spot = spots.find((x) => x.includes(f.id))!, mate = spot.find((x) => x !== f.id); out.push(`      in the room: on ${on.name || on.kind} (${on.id}), ${spots.indexOf(spot) + 1} of ${spots.length} from the left${n?.mount === 'standing' ? ', on top of the bar' : ''}${mate ? `, right ${n?.mount === 'standing' ? 'above' : 'below'} ${mate}` : ''}`) }
     const facts = [n?.location, n?.role, n?.notes?.replaceAll('\n', '; '), n?.noStrobe && 'DO NOT STROBE', n?.maxIntensity !== undefined && `max ${n.maxIntensity}%`].filter(Boolean)
     if (facts.length) out.push(`      notes on this one: ${facts.join('; ')}`)
   }

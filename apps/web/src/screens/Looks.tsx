@@ -1,4 +1,4 @@
-import { useState, type DragEvent } from 'react'
+import { useMemo, useState, type DragEvent } from 'react'
 import { seen } from '../../../../packages/model/src/extra.ts'
 import { takesColour } from '../../../../packages/model/src/rig.ts'
 import { AboutDialog } from '../about'
@@ -7,7 +7,11 @@ import { Colour, dmxRange, EditableText, fixtureLabel, Icon, InGroup, Menu, Note
 import { ButtonColourDialog, PadColour, type Shown } from '../button-colour'
 import { BulkBar, copyNames, useSelection } from '../bulk'
 import { BANKS, BankBar, Pads, PER_BANK, SwitchDialog, useBank } from '../pads'
-import { FixtureWidget, headPose, typeOf } from '../widgets'
+import { bodyOf } from '../../../../packages/model/src/body.ts'
+import { DARK, withLook } from '../../../../packages/model/src/simulate.ts'
+import { roomOf } from '../../../../packages/model/src/room.ts'
+import RoomView, { type Source } from '../live/RoomView'
+import { FixtureWidget, glowOf, typeOf } from '../widgets'
 
 const MODES = [['toggle', 'Toggle', 'Press for on, press again for off'], ['press', 'Press', 'On only while held']] as const
 
@@ -80,9 +84,8 @@ export function Looks({ project, whole, buttons, modes, save, open, setOpen }: S
 }
 
 function LookEditor({ project, save, look, onBack }: Omit<ScreenProps, 'whole'> & { look: StaticLook; onBack: () => void }) {
-  const [draft, setDraft] = useState(look), [about, setAbout] = useState(false)
+  const [draft, setDraft] = useState(look), [about, setAbout] = useState(false), [deep, setDeep] = useState(false)
   const { venue, notes } = project, dirty = draft !== look
-  const aimOf = (fixture: string, id?: string) => { const a = venue.positions.find((p) => p.id === id)?.aim.find((q) => q.fixture === fixture); return headPose(project, fixture, a) }
   useUnsaved(dirty)
   const set = (id: string, part: { [K in keyof LookFixture]?: LookFixture[K] | undefined }) => {
     const old = draft.fixtures.find((f) => f.fixture === id) ?? { fixture: id }
@@ -95,6 +98,7 @@ function LookEditor({ project, save, look, onBack }: Omit<ScreenProps, 'whole'> 
         <button className="primary" disabled={!dirty} onClick={async () => { if (await save({ staticLooks: [{ ...draft, ...withNote(draft.about, draft.about?.note ?? '') }] })) onBack() }}>Save</button></header>
       <div className="body"><p className="muted lead">Tick what this look should control. Everything else keeps running.</p>
       <div className="look-note"><NoteField value={draft.about?.note ?? ''} placeholder="Warm light for speeches. Faces stay visible, nothing moves." onChange={(note) => setDraft({ ...draft, ...withNote(draft.about, note) })} /></div>
+      <details className="look-room" onToggle={(e) => setDeep(e.currentTarget.open)}><summary>See it in the room</summary>{deep && <LookRoom project={project} look={draft} />}</details>
       <div className="cards">{venue.fixtures.map((f) => {
         const v = draft.fixtures.find((x) => x.fixture === f.id), c = f.capabilities, name = fixtureLabel(f, notes)
         const toggle = <K extends keyof LookFixture>(key: K, text: string, initial: NonNullable<LookFixture[K]>) => <label className="check"><input type="checkbox" aria-label={`${name} ${text}`} checked={v?.[key] !== undefined} onChange={(e) => set(f.id, { [key]: e.target.checked ? initial : undefined })} />{text}</label>
@@ -102,7 +106,7 @@ function LookEditor({ project, save, look, onBack }: Omit<ScreenProps, 'whole'> 
           <article className={`card ${v ? 'used' : ''}`} key={f.id}>
             <header className="row between"><h2>{name}</h2><small>DMX {dmxRange(f)}</small></header>
             <InGroup project={project} id={f.id} />
-            <div className="showcase"><FixtureWidget type={typeOf(f, notes)} glow={{ colour: v?.colour && seen(v.colour, v.colourExtra), level: v ? v.intensity ?? (v.colour ? 100 : 0) : 0, pose: aimOf(f.id, v?.position), smoke: Object.entries(v?.attributes ?? {}).some(([k, x]) => /smoke|shoot|fog|haze/i.test(k) && x > 0) }} /></div>
+            <div className="showcase"><FixtureWidget type={typeOf(f, notes)} body={bodyOf(f, notes)} glow={glowOf(project, f, withLook(project, DARK, v))} /></div>
             {c.dimmer && <>{toggle('intensity', 'Intensity', 100)}{v?.intensity !== undefined && <Slider label="Level" value={v.intensity} onChange={(intensity) => set(f.id, { intensity })} />}</>}
             {takesColour(f) && <><label className="check"><input type="checkbox" aria-label={`${name} Colour`} checked={v?.colour !== undefined} onChange={(e) => set(f.id, { colour: !e.target.checked ? undefined : c.colour === 'none' ? '#000000' : '#FFFFFF', colourExtra: e.target.checked && c.colour === 'none' ? { [f.colourExtras![0]!.part]: 255 } : undefined })} />Colour</label>
               {v?.colour && <Colour label={`${name} colour`} value={v.colour} extra={v.colourExtra} parts={partsOf(project, [f])} rgb={c.colour !== 'none'} fixture={f} onChange={(colour, colourExtra) => set(f.id, { colour, colourExtra })} />}</>}
@@ -118,4 +122,11 @@ function LookEditor({ project, save, look, onBack }: Omit<ScreenProps, 'whole'> 
       })}</div></div>
     </main>
   )
+}
+
+/** The look alone, with nothing under it. */
+function LookRoom({ project, look }: { project: ScreenProps['project']; look: StaticLook }) {
+  const room = useMemo(() => roomOf(project.notes, project.venue.id, project.venue.fixtures), [project])
+  const source = useMemo<Source>(() => ({ running: () => true, at: () => performance.now() / 1000, beat: () => 0, signal: (f) => withLook(project, DARK, look.fixtures.find((x) => x.fixture === f.id)), subscribe: () => () => {} }), [project, look])
+  return <div className="room-box"><RoomView project={project} room={room} source={source} label="The look in your room" /></div>
 }

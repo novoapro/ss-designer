@@ -4,9 +4,9 @@ import { venueOf } from '../../../packages/model/src/rig.ts'
 import { claudeIn, JUMP_KEY, SHELL } from './system'
 import { Icon, Thumb, type IconName } from './ui'
 
-export const TABS = [['venue', 'Venue', 'overview'], ['positions', 'Positions', 'positions'], ['cues', 'Attribute cues', 'cues'], ['autoloops', 'Autoloops', 'loops'], ['looks', 'Static looks', 'looks'], ['changes', 'Changes', 'changes'], ['export', 'Export to SoundSwitch', 'export']] as const
+export const TABS = [['live', 'Live show', 'live'], ['venue', 'Venue', 'overview'], ['positions', 'Positions', 'positions'], ['cues', 'Attribute cues', 'cues'], ['autoloops', 'Autoloops', 'loops'], ['looks', 'Static looks', 'looks'], ['changes', 'Changes', 'changes'], ['export', 'Export to SoundSwitch', 'export']] as const
 export type Tab = (typeof TABS)[number][0]
-const GROUPS: [string, Tab[]][] = [['Show', ['autoloops', 'looks']], ['Rig', ['venue', 'positions', 'cues']], ['Project', ['changes', 'export']]]
+const GROUPS: [string, Tab[]][] = [['Show', ['live', 'autoloops', 'looks']], ['Rig', ['venue', 'positions', 'cues']], ['Project', ['changes', 'export']]]
 export const hashFor = (id: string, tab?: Tab, item?: string) => '#' + [id, tab, item].filter((x): x is string => !!x).map(encodeURIComponent).join('/')
 
 /** Made from assets/logo.png, like the icon in the browser tab. */

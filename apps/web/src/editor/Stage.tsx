@@ -1,16 +1,28 @@
-import { memo, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Autoloop, Fixture, Project } from '../api'
 import { fixtureLabel } from '../ui'
-import { headPose, Lamp, useFittingSize, type Glow } from '../widgets'
-import { headAt, lightAt, smokeAt } from '../../../../packages/model/src/playback.ts'
+import { effectWords, glowOf, isAlive, Lamp, useFittingSize } from '../widgets'
+import { lightAt } from '../../../../packages/model/src/playback.ts'
 import type { Branch } from '../../../../packages/model/src/rig.ts'
+import { effectsOf, loopSignal, type Signal } from '../../../../packages/model/src/simulate.ts'
+import { roomOf } from '../../../../packages/model/src/room.ts'
+import type { ViewName } from '../live/engine'
+import { allowFlashes } from '../live/flashes'
+import RoomView, { VIEWS, type Source } from '../live/RoomView'
 import { barBeat } from './model'
 import { useBeat, type Playhead } from './playhead'
 
-interface Props { project: Project; loop: Autoloop; playhead: Playhead; tree: Branch[] }
+interface Props { project: Project; loop: Autoloop; playhead: Playhead; tree: Branch[]; /** In the room, in 3D, instead of as cards. */ deep?: boolean }
 
 /** Roughly what every fixture is doing under the playhead. Strobe is written, never flashed, on purpose. What the timeline shows is chosen in its own filter, not here. */
-export function Stage({ project, loop, playhead, tree }: Props) {
+export function Stage({ deep, ...rest }: Props) {
+  if (!deep) return <Cards {...rest} />
+  const { project, loop, playhead } = rest
+  return <div className="stage rig deep" aria-label="Preview at the playhead"><Room project={project} loop={loop} playhead={playhead} /><Deep project={project} loop={loop} playhead={playhead} /></div>
+}
+
+/** Every light as a card, sized to fit. */
+function Cards({ project, loop, playhead, tree }: Omit<Props, 'deep'>) {
   const lights = project.venue.fixtures, { ref, size, card } = useFittingSize<HTMLDivElement>(JSON.stringify([lights.length, project.venue.groups]))
   const show = (b: Branch) => {
     const { id, name, members } = b.target
@@ -27,6 +39,16 @@ export function Stage({ project, loop, playhead, tree }: Props) {
       <div className="lamps" ref={ref}>{tree.map(show)}</div>
     </div>
   )
+}
+
+/** The same moment of the loop in the room. */
+function Deep({ project, loop, playhead }: Omit<Props, 'tree' | 'deep'>) {
+  const now = useRef({ project, loop }), [view, setView] = useState<ViewName>('front'), [flash, setFlash] = useState(false), room = useMemo(() => roomOf(project.notes, project.venue.id, project.venue.fixtures), [project]), options = useMemo(() => ({ flash }), [flash])
+  now.current = { project, loop }
+  // A changed loop makes a new source, so the picture is drawn again while it stands still.
+  const source = useMemo<Source>(() => ({ running: () => playhead.playing, at: () => (playhead.beat * 60) / playhead.bpm, beat: () => playhead.beat, signal: (f) => loopSignal(now.current.project, now.current.loop, f, playhead.beat), subscribe: playhead.subscribe }), [playhead, project, loop])
+  return <RoomView project={project} room={room} source={source} view={view} options={options} label="The loop in your room"><div className="clock"><Clock playhead={playhead} length={loop.lengthBeats} /></div>
+    <div className="live-views segments" role="group" aria-label="Look from">{VIEWS.map(([v, name, hint]) => <button key={v} title={hint} aria-pressed={view === v} onClick={() => setView(v)}>{name}</button>)}<button aria-pressed={flash} title={flash ? 'Strobes flash' : 'Strobes are shown as steady light'} onClick={async () => { if (flash || await allowFlashes()) setFlash(!flash) }}>Strobe</button></div></RoomView>
 }
 
 function Clock({ playhead, length }: { playhead: Playhead; length: number }) {
@@ -47,10 +69,10 @@ interface LightProps { project: Project; loop: Autoloop; playhead: Playhead; fix
 /** Follows the playhead by itself and is drawn again only when it looks different, so a big rig plays as smoothly as a small one. */
 const Light = memo(function Light({ project, loop, playhead, fixture: f }: LightProps) {
   const seen = useSyncExternalStore(playhead.subscribe, () => {
-    const beat = playhead.beat, l = lightAt(project.venue, loop, f, beat), smoke = smokeAt(project, loop, f.id, beat), lit = f.capabilities.dimmer, aim = f.capabilities.position ? headAt(project, loop, f.id, beat) : undefined
-    const text = [lit && `${Math.round(l.level)}%`, l.strobe && 'strobe', smoke && 'smoke', l.position && project.venue.positions.find((p) => p.id === l.position)?.name].filter(Boolean).join(' · ') || 'off'
-    return JSON.stringify({ text, colour: lit ? l.colour : undefined, level: lit ? Math.round(l.level) : 0, smoke, aim: aim && { pan: Math.round(aim.pan * 20) / 20, tilt: Math.round(aim.tilt * 20) / 20 } })
+    const beat = playhead.beat, s = loopSignal(project, loop, f, beat), fx = effectsOf(f, project.notes, s.values), lit = f.capabilities.dimmer
+    const text = [lit && `${Math.round(s.level)}%`, s.strobe > 0 && 'strobe', ...effectWords(fx).slice(0, 2), s.position && project.venue.positions.find((p) => p.id === s.position)?.name].filter(Boolean).join(' · ') || 'off'
+    return JSON.stringify({ text, signal: { ...s, colour: lit ? s.colour : undefined, level: Math.round(s.level), strobe: s.strobe > 0 ? 1 : 0, aim: s.aim && { pan: Math.round(s.aim.pan * 20) / 20, tilt: Math.round(s.aim.tilt * 20) / 20 } }, at: isAlive(fx) ? Math.round(((beat * 60) / playhead.bpm) * 24) / 24 : 0 })
   })
-  const { text, aim, ...glow } = useMemo(() => JSON.parse(seen) as Glow & { smoke: boolean; text: string; aim?: { pan: number; tilt: number } }, [seen]), name = fixtureLabel(f, project.notes)
-  return <Lamp fixture={f} notes={project.notes} text={text} glow={{ ...glow, pose: f.capabilities.position ? headPose(project, f.id, aim) : undefined }} title={`${name}, DMX ${f.dmx.start}: ${text}`} />
+  const { text, signal, at } = useMemo(() => JSON.parse(seen) as { text: string; signal: Signal; at: number }, [seen]), name = fixtureLabel(f, project.notes)
+  return <Lamp fixture={f} notes={project.notes} text={text} glow={glowOf(project, f, signal, at)} title={`${name}, DMX ${f.dmx.start}: ${text}`} />
 }, (a, b) => a.project === b.project && a.loop === b.loop && a.playhead === b.playhead && a.fixture === b.fixture)

@@ -44,11 +44,11 @@ console.log(JSON.stringify({ autoloops: [{ schema: 'autoloop/v1', id: 'dealt-hit
 
 ## What each layer needs
 
-- **Colours, solid:** `start` and `end` the same. **Joined fades:** each starts on the colour where the last ended. **Separate gradients:** each block is its own pair of colours. **Mixed:** some hold, some fade. When it fills the whole loop, end on the first colour.
+- **Colours, solid:** `start` and `end` the same. **Joined fades:** each starts on the colour where the last ended. **Separate gradients:** each block is its own pair of colours. **Mixed:** some hold, some fade. When it fills the whole loop, end on the first colour. White, amber and UV can be dealt like any colour: deal pairs of a colour and its extra, and write the extra as `startExtra` and `endExtra`.
 - **On a colour wheel** take only colours that `describe` lists for it, and use solid blocks: the wheel cannot fade.
 - **Levels:** make each clearly different from the last, by a quarter of the range or more, or it looks like a fault. Hold, glide, or fall like a pulse (sync.md), but one shape per phrase. Two points on one beat make a jump.
-- **Strobes:** on `main`, reaching every light. Give one step in three or four a burst of up to a beat, not every step.
-- **Positions and movements:** positions every 1 to 4 bars, from a family that travels well. A movement still ends before the position changes and starts again after the heads arrive.
+- **Strobes:** on `main` they reach every light. To strobe only some, or to deal the burst to another light each time, leave `main` without strobe and put the blocks on their tracks. Speeds can be dealt too, and can change within a burst. Give one step in three or four a burst of up to a beat, not every step.
+- **Positions and movements:** positions every 1 to 4 bars, from a family that travels well. Heads can be dealt their own, in the `positions` of their tracks. A movement still ends before the position changes and starts again after the heads arrive.
 - **Cues:** deal from looks that are complete in themselves, so none leaves something on from the one before. Never deal smoke: place it by hand, with its OFF cue.
 - **Which light:** often the best thing to leave to chance. The rhythm stays steady and only the place is a surprise.
 

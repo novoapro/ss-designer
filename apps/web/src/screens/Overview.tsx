@@ -3,12 +3,15 @@ import { takesColour } from '../../../../packages/model/src/rig.ts'
 import { useState, type CSSProperties, type DragEvent } from 'react'
 import { inOrder, type Loaded, type Notes } from '../api'
 import { groupsOf } from '../../../../packages/model/src/rig.ts'
+import { bodyOf } from '../../../../packages/model/src/body.ts'
 import { modelKey } from '../../../../packages/model/src/fixture-type.ts'
 import { directionText, headSetup } from '../../../../packages/model/src/direction.ts'
 import { dmxRange, fixtureLabel, Icon, InGroup, Issues, Num, Page, useUnsaved, type ScreenProps } from '../ui'
 import { mark, settle } from '../motion'
+import { hashFor } from '../shell'
 import { Groups } from './Groups'
 import { Manual } from './Manual'
+import { Describe } from './Describe'
 import { FIXTURE_TYPES, FixtureWidget, headPose, Lamp, TopView, TYPE_NAMES, typeOf, useLampSize, type FixtureType } from '../widgets'
 
 export function Overview({ id: projectId, project, whole, save, loaded }: ScreenProps & { id: string; loaded: Loaded }) {
@@ -47,10 +50,10 @@ export function Overview({ id: projectId, project, whole, save, loaded }: Screen
     setNotes({ ...notes, fixtures: Object.keys(next).length ? { ...rest, [id]: next } : rest })
   }
   const setModel = (key: string, part: (old: Notes['models'][string]) => Notes['models'][string]) => setNotes((now) => {
-    const { [key]: old = {}, ...rest } = now.models, next = Object.fromEntries(Object.entries({ ...old, ...part(old) }).filter(([, v]) => v.length))
+    const { [key]: old = {}, ...rest } = now.models, next = Object.fromEntries(Object.entries({ ...old, ...part(old) }).filter(([, v]) => (typeof v === 'string' || Array.isArray(v) ? v.length : v && Object.keys(v).length)))
     return { ...now, models: Object.keys(next).length ? { ...rest, [key]: next } : rest }
   })
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState(false), [describing, setDescribing] = useState(false)
   const addMap = () => {
     const channels = map.text.split('\n').filter((l) => l.trim()).map((l) => { const m = /^\s*(\d+)\s*[=:\-.\s]\s*(.+?)\s*$/.exec(l); return m ? { channel: Number(m[1]), function: m[2]! } : undefined })
     if (!map.name.trim() || !channels.length || channels.includes(undefined)) return setError('Enter a name and one channel per line, for example "1 = Dimmer".')
@@ -68,16 +71,21 @@ export function Overview({ id: projectId, project, whole, save, loaded }: Screen
   const partsOf = (x: (typeof venue.fixtures)[number]) => venue.fixtures.filter((o) => o.dmx.start === x.dmx.start && o.profile === x.profile)
   const able = ({ capabilities: c, colourExtras }: (typeof venue.fixtures)[number]) => [c.colour === 'rgb' && 'any colour', c.colour === 'wheel' && 'colour wheel', ...(colourExtras ?? []).map((x) => PART_NAMES[x.part]), c.dimmer && 'intensity', c.strobe && 'strobe', c.position && 'moves'].filter(Boolean).join(', ') || 'on and off'
   return (
-    <Page title="Venue" note={`${venue.name}, ${venue.fixtures.length} fixtures. Drag them into the order you want to see everywhere`} actions={<button className="primary" disabled={!dirty || adding} onClick={() => save({ notes })}>Save</button>}
+    <Page title="Venue" note={`${venue.name}, ${venue.fixtures.length} fixtures. Drag them into the order you want to see everywhere`} actions={<><a className="button" href={hashFor(projectId, 'live')}><Icon name="live" />See the room in 3D</a><button className="primary" disabled={!dirty || adding} onClick={() => save({ notes })}>Save</button></>}
       side={f && n && m && key !== undefined && <section className="panel" aria-label={fixtureLabel(f, notes)} key={f.id}>
         <header><h2>{fixtureLabel(f, notes)}</h2><small>DMX {dmxRange(f)}</small></header>
         {(groupsOf(venue, f.id).length > 0 || f.controlGroup) && <p className="muted">{[groupsOf(venue, f.id).length > 0 && `In ${groupsOf(venue, f.id).map((g) => g.name).join(', in ')}`, f.controlGroup && `Control group ${f.controlGroup}`].filter(Boolean).join('. ')}</p>}
-        <div className={`showcase ${pose ? 'views' : ''}`}><FixtureWidget type={typeOf(f, notes)} glow={{ ...sample(f), pose }} />{pose && <><TopView pose={pose} colour="#F2D59B" /><small>From the room</small><small>From above</small></>}</div>
+        <div className={`showcase ${pose ? 'views' : ''}`}><FixtureWidget type={typeOf(f, notes)} body={bodyOf(f, notes)} glow={{ ...sample(f), pose }} />{pose && <><TopView pose={pose} colour="#F2D59B" /><small>From the room</small><small>From above</small></>}</div>
         <div className="row between"><small>{able(f)}</small><span className="row"><button className="icon-button flip" aria-label="Move left" title="Move left" disabled={fixtures[0] === f} onClick={() => place(f.id, fixtures.indexOf(f) - 1)}><Icon name="chevron" /></button><button className="icon-button" aria-label="Move right" title="Move right" disabled={fixtures.at(-1) === f} onClick={() => place(f.id, fixtures.indexOf(f) + 2)}><Icon name="chevron" /></button></span></div>
         <label className="field"><span>Kind of light</span><select value={typeOf(f, notes)} onChange={(e) => setFixture(f.id, { type: e.target.value as FixtureType })}>{FIXTURE_TYPES.map((t) => <option key={t} value={t}>{TYPE_NAMES[t]}</option>)}</select></label>
         <fieldset className="about"><legend>Brand and model</legend>
           <div className="pair"><label className="field"><span>Brand</span><input value={m.brand ?? ''} placeholder={f.manufacturer} onChange={(e) => setModel(key, () => ({ brand: e.target.value }))} /></label><label className="field"><span>Model</span><input value={m.model ?? ''} placeholder={f.profile} title={m.model || f.profile} onChange={(e) => setModel(key, () => ({ model: e.target.value }))} /></label></div>
           <label className="field"><span>Notes on this model</span><textarea rows={3} value={m.notes ?? ''} placeholder="Gobo: 0 open, 86 star" onChange={(e) => setModel(key, () => ({ notes: e.target.value }))} /><small>{alike.length > 1 ? `Shared by all ${alike.length}: ${alike.map((x) => `${fixtureLabel(x, notes)} (DMX ${dmxRange(x)})`).join(', ')}` : 'Shared by every light of this model. You have one.'}</small></label>
+          <button className="describe-open" onClick={() => setDescribing(true)}><Icon name="live" />Shape, beam and channels</button>
+          {describing && <Describe project={project} notes={notes} fixture={f} alike={alike.length} close={() => setDescribing(false)} use={(d) => setNotes((now) => {
+            const { body: _b, channels: _c, ...rest } = now.models[key] ?? {}, next = { ...rest, ...(d.body ? { body: d.body } : {}), ...(d.channels ? { channels: d.channels } : {}) }, { [key]: _m, ...others } = now.models
+            return { ...now, models: Object.keys(next).length ? { ...others, [key]: next } : others, ...(d.type === typeOf(f, now) ? {} : { fixtures: { ...now.fixtures, ...Object.fromEntries(alike.map((x) => [x.id, { ...now.fixtures[x.id], type: d.type }])) } }) }
+          })} />}
           <Manual id={projectId} model={m} busy={adding} setBusy={setAdding} change={(part) => setModel(key, () => part)} addFile={(file) => setModel(key, (old) => ({ dmxMapFiles: [...new Set([...(old.dmxMapFiles ?? []), file])] }))} /></fieldset>
         <fieldset className="about"><legend>Only this light</legend>
         {setup && pose && <>

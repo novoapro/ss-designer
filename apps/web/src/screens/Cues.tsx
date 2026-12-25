@@ -1,3 +1,4 @@
+import { bodyOf } from '../../../../packages/model/src/body.ts'
 import { placesIn } from '../../../../packages/model/src/playback.ts'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointer, type ReactNode } from 'react'
 import type { Fixture, Project } from '../api'
@@ -71,7 +72,7 @@ export function Cues({ project, whole, save, open, setOpen, tab }: ScreenProps &
       {!list.length && <p className="muted">{tab === 'positions' ? 'There are no positions. Create one to aim the moving heads.' : 'There are no attribute cues. Create one to use gobos, patterns or smoke.'}</p>}
       {tab === 'positions' ? <div className="tiles">{positions.filter((p) => hit(p.name, project.notes.positions[p.id], p.id)).map((p) => (
         <div key={p.id} data-flip={p.id} className={`pickable ${sel.has(p.id) ? 'picked' : ''}`}>{sel.box(p.id, p.name)}<button className="tile" aria-pressed={open === p.id} onClick={(e) => sel.press(e, p.id, () => setOpen(p.id))}>
-          <span className="heads">{(draft?.id === p.id ? draft.aim : here(project, p.aim)).map((a) => <FixtureWidget key={a.fixture} type="moving-head" glow={{ level: 80, colour: BEAM, pose: headPose(project, a.fixture, a) }} />)}</span>
+          <span className="heads">{(draft?.id === p.id ? draft.aim : here(project, p.aim)).map((a) => <FixtureWidget key={a.fixture} type="moving-head" body={bodyOf(project.venue.fixtures.find((f) => f.id === a.fixture)!, project.notes)} glow={{ level: 80, colour: BEAM, pose: headPose(project, a.fixture, a) }} />)}</span>
           <b><KindMark kind="positions" style={toneStyle(project, 'positions', p.id)} />{p.name}<code className="code" aria-hidden title="Its code on the timeline">{codes.get(p.id)}</code></b><span className="note">{project.notes.positions[p.id] ?? 'No notes'}</span>{count(p.id)}
         </button></div>
       ))}</div> : [...groups].map(([name, list]) => (
@@ -163,7 +164,7 @@ function PositionPanel({ project, whole, save, position, close, copy, onDirty, o
       onSave={() => void save({ positions: [{ id: position.id, name: name.trim(), ...(moved.length ? { aim: moved } : {}), ...(note !== old ? { note } : {}), ...(shade !== was ? { colour: shade ?? null } : {}) }] })}>
       <h3>Where the heads point</h3>
       {!aim.length ? <><p className="muted">{heads.length ? 'This position is not set for the heads of this venue, so they stay where they are when it is used.' : 'This venue has no moving heads.'}</p>{heads.length > 0 && <button onClick={() => setAim(heads.map((f) => ({ fixture: f.id, pan: headSetup(project.venue, project.notes, f.id).frontPan, tilt: 75 })))}>Set it for this venue</button>}</> : <>
-      <div className="aims">{aim.map((a, i) => { const pose = headPose(project, a.fixture, a)!; return <figure key={a.fixture}><b>{i + 1}</b><div className="showcase"><FixtureWidget type="moving-head" glow={{ level: 90, colour: BEAM, pose }} /><TopView pose={pose} colour={BEAM} /></div><figcaption>{directionText(pose)}</figcaption></figure> })}</div>
+      <div className="aims">{aim.map((a, i) => { const pose = headPose(project, a.fixture, a)!; return <figure key={a.fixture}><b>{i + 1}</b><div className="showcase"><FixtureWidget type="moving-head" body={bodyOf(project.venue.fixtures.find((f) => f.id === a.fixture)!, project.notes)} glow={{ level: 90, colour: BEAM, pose }} /><TopView pose={pose} colour={BEAM} /></div><figcaption>{directionText(pose)}</figcaption></figure> })}</div>
       <p className="muted">Large: seen from the room. Small: seen from above, with the room at the bottom.</p>
       <div className="field">
         <div className="pad" ref={pad}>

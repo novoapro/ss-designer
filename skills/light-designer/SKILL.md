@@ -202,7 +202,7 @@ Energy comes from level, density (how many groups work, how often things change)
 
 The table gives the ceiling of a loop, not its every bar. Even a peak loop needs a quieter phrase, or its peak is only loud. Take the fastest value in one or two columns, not all of them.
 
-**Flashing** can harm people with photosensitive epilepsy: more than 3 flashes a second is the risky range. Count what the **room** sees, all fixtures added up: flashes per beat x BPM / 60. One per beat is safe up to 180 BPM; two per beat only up to 90. Two groups on opposite half beats make two per beat, even if each does only one. Large areas and saturated red are worse, so do not flash the whole rig in red. Keep strobe and fast pulses short, leave breaks between them, and use none at low or mid energy unless asked.
+**Flashing** can harm people with photosensitive epilepsy: more than 3 flashes a second is the risky range. Count what the **room** sees, all fixtures added up: flashes per beat x BPM / 60. One per beat is safe up to 180 BPM; two per beat only up to 90. Two groups on opposite half beats make two per beat, even if each does only one. Large areas and saturated red are worse, so do not flash the whole rig in red. A strobe block passes the limit above about 15% speed (100% is roughly 20 flashes a second, and every light differs), so treat nearly every strobe as a short burst. Keep strobe and fast pulses short, leave breaks between them, and use none at low or mid energy unless asked.
 
 ## Length
 
@@ -284,7 +284,7 @@ It shows the level of each group per bar, how many groups are lit, how long each
 
 Apart from that heads check, the tally reads intensity only. **White hits, strobes and patterns started by cues are not in its flash count: add them yourself.** A light whose notes say it has no dimmer may stay lit where the tally shows dark: check how its cues or colour switch it off.
 
-**What the sheet cannot show:** it counts pulses per bar but not on which beats they fall, and it leaves out `reverse`. Twins that alternate on different beats, or mirror each other, can therefore be listed as doing "exactly the same". Do not undo good work because of that line: confirm the beats and `reverse` with `./ssd show <loop id>`. The same goes for questions 3 and 9: groups that hit on different half beats add up.
+**What the sheet cannot show:** it counts pulses per bar but not on which beats they fall, and it leaves out `reverse` and the speed of a strobe. Twins that alternate on different beats, or mirror each other, can therefore be listed as doing "exactly the same". Do not undo good work because of that line: confirm the beats and `reverse` with `./ssd show <loop id>`. The same goes for questions 3 and 9: groups that hit on different half beats add up.
 
 Fix every "no" and look again. The first version is a draft: expect to change it at least once, and the usual fix is to **take something out**. Then `./ssd diff`.
 

@@ -1,3 +1,4 @@
+import { bodyOf } from '../../../../packages/model/src/body.ts'
 import { useState } from 'react'
 import type { Changes, Fixture, Project } from '../api'
 import { groupsOf, isOneLight, membersOf, parentOf, treeOf, type Branch } from '../../../../packages/model/src/rig.ts'
@@ -5,7 +6,7 @@ import { ask, Dialog } from '../dialog'
 import { dmxRange, fixtureLabel, Icon, type ScreenProps } from '../ui'
 import { FixtureWidget, headPose, typeOf } from '../widgets'
 
-const Light = ({ project, fixture: f }: { project: Project; fixture: Fixture }) => <FixtureWidget type={typeOf(f, project.notes)} glow={{ level: 85, colour: f.capabilities.colour === 'none' ? undefined : '#F2D59B', pose: f.capabilities.position ? headPose(project, f.id) : undefined }} />
+const Light = ({ project, fixture: f }: { project: Project; fixture: Fixture }) => <FixtureWidget type={typeOf(f, project.notes)} body={bodyOf(f, project.notes)} glow={{ level: 85, colour: f.capabilities.colour === 'none' ? undefined : '#F2D59B', pose: f.capabilities.position ? headPose(project, f.id) : undefined }} />
 const count = (n: number) => `${n} light${n === 1 ? '' : 's'}`
 
 /** The groups of the venue on the screen: what is in each, and everything that can be done with them. */

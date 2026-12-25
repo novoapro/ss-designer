@@ -44,6 +44,13 @@ export function validateProject(p: Project, baseline?: Baseline): Issue[] {
   const ids = new Set(p.venue.fixtures.map((f) => f.id))
   const models = new Set(p.venue.fixtures.map(modelKey))
   for (const key of Object.keys(p.notes.models)) if (!models.has(key)) report('error', 'notes.json', `models.${key}`, `there is no fixture of the model "${key}"`, [...models])
+  for (const [key, m] of Object.entries(p.notes.models)) {
+    const names = p.venue.fixtures.filter((f) => modelKey(f) === key).flatMap((f) => f.attributes.map((x) => x.name))
+    // A light can lose a channel in SoundSwitch, so what was said about it must not stop an import.
+    for (const c of Object.keys(m.channels ?? {})) if (names.length && !names.includes(c)) report('warning', 'notes.json', `models.${key}.channels.${c}`, `this model has no attribute "${c}"`, [...new Set(names)])
+  }
+  for (const [v, r] of Object.entries(p.notes.rooms ?? {})) for (const o of r.objects) for (const id of o.holds ?? []) if (!ids.has(id)) report('warning', 'notes.json', `rooms.${v}.objects.${o.id}.holds`, `there is no fixture "${id}"`, [...ids])
+  for (const [v, r] of Object.entries(p.notes.rooms ?? {})) for (const o of r.objects) for (const [id, host] of Object.entries(o.shares ?? {})) if (!o.holds?.includes(id) || !o.holds.includes(host)) report('warning', 'notes.json', `rooms.${v}.objects.${o.id}.shares.${id}`, `both "${id}" and "${host}" must be in holds, so this does nothing`)
   for (const id of Object.keys(p.notes.fixtures)) if (!ids.has(id)) report('error', 'notes.json', `fixtures.${id}`, `there is no fixture "${id}"`, [...ids])
 
   validateVenue(p, baseline?.venue, report)

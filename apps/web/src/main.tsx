@@ -5,6 +5,7 @@ import { Autoloops } from './screens/Autoloops'
 import { ChangesScreen, Export } from './screens/History'
 import { Cues } from './screens/Cues'
 import { Home } from './screens/Home'
+import { Live } from './screens/Live'
 import { Looks } from './screens/Looks'
 import { Overview } from './screens/Overview'
 import { Palette } from './palette'
@@ -134,6 +135,7 @@ function Project({ id, tab, item }: { id: string; tab: Tab; item: string | undef
         {importing && !outdated && <Import id={id} start={startImport} close={(mark) => { seen.current = mark ?? pending; setImporting(false) }} />}
         {!loaded || !project ? !message && <Waiting /> : <div className="screen" key={`${epoch} ${at}`} inert={locked > 0}><Palette value={{ colours: loaded.project.notes.palette, change: (edit) => void save((now) => ({ notes: { ...now.notes, palette: edit(now.notes.palette) } }), { keep: true }) }}>
           {tab === 'venue' && <Overview id={id} project={project} whole={loaded.project} save={save} loaded={loaded} />}
+          {tab === 'live' && <Live project={project} whole={loaded.project} save={save} item={item} />}
           {tab === 'autoloops' && <Autoloops buttons={loaded.buttons.colours} whole={loaded.project} project={project} save={save} open={item} setOpen={setOpen} />}
           {tab === 'looks' && <Looks buttons={loaded.buttons.colours} modes={loaded.buttons.modes} whole={loaded.project} project={project} save={save} open={item} setOpen={setOpen} />}
           {tab === 'positions' && <Cues key="positions" tab="positions" whole={loaded.project} project={project} save={save} open={item} setOpen={setOpen} />}
