@@ -1357,7 +1357,7 @@ test('random: fills the chosen bars with colours, intensity and strobes, as one 
   const levels = own.points.filter((p: { beat: number }) => p.beat < 8).map((p: { percent: number }) => p.percent)
   expect(Math.min(...levels)).toBe(10); expect(Math.max(...levels)).toBeLessThanOrEqual(70)
   await page.keyboard.press('Escape'); await open.click()
-  await box.getByRole('button', { name: 'Strobe' }).click(); await expect(box.getByLabel('Track')).toBeDisabled(); await expect(box.getByLabel('To bar')).toHaveValue('16')
+  await box.getByRole('button', { name: 'Strobe' }).click(); await expect(box.getByLabel('Track')).toBeEnabled(); await expect(box.getByLabel('Track')).toHaveValue('main'); await expect(box.getByLabel('To bar')).toHaveValue('16')
   await page.screenshot({ path: info.outputPath('random-strobe.png') })
   await use.click()
   const strobes = (await loopJson(page)).main.strobe as Fade[]
@@ -1372,7 +1372,9 @@ test('timeline: the filter picks single positions, movements and strobes, with a
   writeFileSync(f, JSON.stringify({ autoloops: [loop] })); ssd('begin', 'strobes'); ssd('apply', f)
   await page.getByRole('button', { name: 'Load the new version' }).click()
   await page.locator('[data-loop="loop-001"] .loop').click()
-  const events = (kind: string) => page.locator(`[data-lane="main:${kind}"] button`), before = await loopJson(page), press = (name: string) => page.getByRole('button', { name, exact: true }).click(), box = (name: string) => page.getByRole('checkbox', { name: `Show ${name}`, exact: true })
+  const events = (kind: string) => page.locator(`[data-lane="main:${kind}"] button`)
+  await expect(events('strobe')).toHaveCount(3) // the new version is on the screen
+  const before = await loopJson(page), press = (name: string) => page.getByRole('button', { name, exact: true }).click(), box = (name: string) => page.getByRole('checkbox', { name: `Show ${name}`, exact: true })
   await press('Choose strobes'); await box('80%').uncheck()
   await expect(events('strobe')).toHaveText(['50%', '50%']); await expect(page.getByText('1 of 2', { exact: true })).toBeVisible()
   await press('Show the other strobes'); await expect(events('strobe')).toHaveText(['80%'])
@@ -1389,7 +1391,7 @@ test('timeline: the filter picks single positions, movements and strobes, with a
   await page.keyboard.press('Meta+z'); await press('Show everything')
   // Everything like what is selected.
   await events('strobe').first().click(); await press('Only what is selected')
-  await expect(events('strobe')).toHaveText(['50%', '50%']); await expect(page.locator('[data-lane]')).toHaveCount(1)
+  await expect(events('strobe')).toHaveText(['50%', '50%']); await expect(page.locator('[data-lane]:not([data-lane$=":strobe"])')).toHaveCount(0) // lights that can strobe have a track for it too
   await page.screenshot({ path: info.outputPath('only-selected.png') })
   await press('Show everything'); await expect(events('strobe')).toHaveCount(3)
 })
@@ -1503,4 +1505,72 @@ test('on Windows the app speaks of the Recycle Bin, Ctrl K and PowerShell', asyn
   await page.locator('.project', { hasText: "DJ's.ssproj" }).getByRole('button', { name: "Remove DJ's" }).click()
   await expect(page.getByRole('button', { name: 'Move to Recycle Bin' })).toBeVisible()
   await context.close()
+})
+
+test('timeline: a light can have its own strobe and positions', async ({ page }, info) => {
+  await page.goto('/')
+  await openCopy(page, info, 'Own')
+  await openCalibration(page, info, ssdIn(info.outputPath('Own.ssproj')))
+  const lane = (n: string) => page.locator(`[data-lane="${n}"]`), px = await beatPx(page), own = async () => (await loopJson(page)).tracks.find((t: { fixture: string }) => t.fixture === 'fx-31')
+  const head = page.getByRole('region', { name: /./ }).filter({ has: lane('fx-31:strobe') }).last()
+  if (!await lane('fx-31:strobe').isVisible()) await page.locator('section', { has: page.getByText('DMX') }).locator('.group button[aria-expanded=false]').evaluateAll((l) => l.forEach((b) => (b as HTMLElement).click()))
+  await expect(head).toBeVisible()
+  await lane('fx-31:strobe').dblclick({ position: { x: px * 8 + 1, y: 10 } })
+  await lane('fx-31:positions').dblclick({ position: { x: px * 16 + 1, y: 10 } })
+  const t = await own()
+  expect(t.strobe).toHaveLength(1); expect(t.strobe[0].from).toBeCloseTo(8, 0)
+  expect(t.positions.points).toHaveLength(1); expect(t.positions.active).toEqual([{ from: t.positions.points[0].beat, to: 64 }])
+  await expect(lane('fx-31:placed').locator('button')).toHaveCount(1); await expect(lane('fx-31:positions').locator('.idle')).toHaveCount(0)
+  await expect(lane('fx-51:positions')).toHaveCount(0); await expect(lane('fx-51:strobe')).toHaveCount(1)
+  await lane('fx-31:positions').scrollIntoViewIfNeeded(); await page.screenshot({ path: info.outputPath('own.png') })
+  await lane('fx-31:placed').locator('button').click(); await page.keyboard.press('Delete')
+  await expect(lane('fx-31:positions').locator('.idle')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.getByText('Not saved')).toBeHidden()
+  expect(await own()).toEqual(t)
+})
+
+test('timeline: dragging over nothing selects those beats, for random, colours and more', async ({ page }, info) => {
+  await page.goto('/')
+  await openCopy(page, info, 'Span')
+  await openCalibration(page, info, ssdIn(info.outputPath('Span.ssproj')))
+  const lane = (n: string) => page.locator(`[data-lane="${n}"]`), px = await beatPx(page), panel = page.getByRole('region', { name: 'Selected beats' }), before = await loopJson(page)
+  const select = async (n: string, from: number, to: number) => {
+    await lane(n).scrollIntoViewIfNeeded()
+    const b = (await lane(n).boundingBox())!, y = b.y + b.height / 2
+    await page.mouse.move(b.x + from * px, y); await page.mouse.down(); await page.mouse.move(b.x + (from + to) / 2 * px, y + 2, { steps: 3 }); await page.mouse.move(b.x + to * px, y + 2, { steps: 3 }); await page.mouse.up()
+  }
+  // Every beat the box touches, on one track, and nothing in the loop changes.
+  await select('main:colour', 18.3, 25.6)
+  await expect(panel).toContainText('Main track · bar 5.3 to 7.3 · 8 beats'); await expect(page.locator('.lane-body .span')).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'Library' }).getByRole('button', { name: 'Colour', exact: true })).toHaveAttribute('aria-pressed', 'true') // what fits the lane is at hand
+  await page.screenshot({ path: info.outputPath('span.png') })
+  expect(await loopJson(page)).toEqual(before)
+  await page.keyboard.press('Escape'); await expect(panel).toBeHidden(); await expect(page.locator('.span')).toHaveCount(0)
+  // Random starts with the track, the kind and exactly these beats.
+  await select('main:colour', 18.3, 25.6)
+  await page.getByRole('button', { name: 'Random', exact: true }).click()
+  const box = page.getByRole('dialog', { name: 'Random' })
+  await expect(box.getByText('Only the selected beats: bar 5.3 to 7.3')).toBeVisible(); await expect(box.getByLabel('Track')).toHaveValue('main'); await expect(box.getByLabel('From bar')).toHaveValue('5'); await expect(box.getByLabel('To bar')).toHaveValue('7')
+  await page.screenshot({ path: info.outputPath('span-random.png') })
+  await box.getByRole('button', { name: 'Put in the loop' }).click(); await expect(box).toBeHidden(); await expect(panel).toBeHidden()
+  const made = (await loopJson(page)).main.colour.filter((c: { from: number }) => c.from >= 16 && c.from < 32)
+  expect([made[0].from, made.at(-1).to]).toEqual([18, 26])
+  await page.getByRole('button', { name: 'Undo', exact: true }).click(); expect(await loopJson(page)).toEqual(before)
+  // A colour fills them, on the track of one light.
+  if (!await lane('fx-31:colour').isVisible()) await page.locator('.group button[aria-expanded=false]').evaluateAll((l) => l.forEach((b) => (b as HTMLElement).click()))
+  const own = async () => (await loopJson(page)).tracks.find((t: { fixture: string }) => t.fixture === 'fx-31')
+  await select('fx-31:colour', 8.2, 11.8)
+  await page.getByRole('button', { name: 'Colour Blue', exact: true }).click()
+  expect((await own()).colour).toEqual([{ from: 8, to: 12, start: '#0000FF', end: '#0000FF' }])
+  // A position holds for these beats only; intensity gets its override range.
+  await select('fx-31:positions', 16.2, 23.8)
+  await page.getByRole('button', { name: 'Add Stage Right to the selected beats' }).click()
+  expect((await own()).positions).toEqual({ active: [{ from: 16, to: 24 }], points: [{ beat: 16, position: expect.any(String) }] })
+  await select('fx-31:intensity', 32.2, 35.8)
+  await panel.getByRole('button', { name: 'Fill with intensity' }).click()
+  expect((await own()).intensity).toEqual({ active: [{ from: 32, to: 36 }], points: [{ beat: 32, percent: 100 }, { beat: 36, percent: 100 }] })
+  // With something in the box, that is selected, as before.
+  await select('main:strobe', 50, 58); await expect(panel).toBeHidden(); await expect(page.getByRole('region', { name: 'Selected event' })).toBeVisible()
+  await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(page.getByText('Not saved')).toBeHidden()
 })

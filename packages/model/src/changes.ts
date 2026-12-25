@@ -1,5 +1,6 @@
 import { normaliseLook, normaliseLoop, same } from './convert.ts'
 import { modelKey } from './fixture-type.ts'
+import { placesIn } from './playback.ts'
 import { findVenue, groupsOf, newGroupId, parentOf, setGroups, venueOf } from './rig.ts'
 import { LOOP_SLOTS, type Autoloop, type Changes as ChangesInput, Changes, type Project, type StaticLook, type VenueInfo } from './schema.ts'
 import type { Issue } from './validate.ts'
@@ -121,7 +122,10 @@ export function applyChanges(project: Project, input: ChangesInput, /** The firs
     const main = { ...rest.main }
     if (main.positions) main.positions = main.positions.map((q) => ({ ...q, position: resolve(positions, q.position) }))
     if (main.cues) main.cues = main.cues.map((q) => ({ ...q, cue: resolve(attributeCues, q.cue) }))
-    const tracks = rest.tracks.map((t) => (p.venue.groups?.some((g) => g.id === t.fixture) ? t : { ...t, fixture: resolve(p.venue.groups ?? [], t.fixture) }))
+    const tracks = rest.tracks.map((t) => ({
+      ...t, ...(p.venue.groups?.some((g) => g.id === t.fixture) ? {} : { fixture: resolve(p.venue.groups ?? [], t.fixture) }),
+      ...(t.positions ? { positions: { ...t.positions, points: t.positions.points.map((q) => ({ ...q, position: resolve(positions, q.position) })) } } : {}),
+    }))
     const loop = normaliseLoop({ ...rest, ...about(told, old?.about), main, tracks, slot: at } as Autoloop, p.venue)
     if (old) p.autoloops[p.autoloops.indexOf(old)] = loop
     else p.autoloops.push(loop)
@@ -204,7 +208,11 @@ export function applyChanges(project: Project, input: ChangesInput, /** The firs
     const next = to === null ? null : resolve(list ?? [], to)
     if (!list || (next !== null && !list.some((x) => x.id === next))) { issues.push(problem(`replace.${id}`, list ? `there is no "${to}" to use instead` : `there is no position or attribute cue "${id}"`, list?.map((x) => `${x.id} (${x.name})`))); continue }
     for (const l of p.autoloops) {
-      if (list === positions && l.main.positions?.some((q) => q.position === id)) l.main.positions = l.main.positions.flatMap((q) => (q.position !== id ? [q] : next === null ? [] : [{ ...q, position: next }]))
+      const swap = <T extends { position: string }>(l: T[]) => l.flatMap((q) => (q.position !== id ? [q] : next === null ? [] : [{ ...q, position: next }]))
+      if (list === positions && l.main.positions) l.main.positions = swap(l.main.positions)
+      // Without any position left, a range would hold the head for nothing.
+      if (list === positions) for (const t of l.tracks) if (t.positions?.points.some((q) => q.position === id)) { t.positions.points = swap(t.positions.points); if (!t.positions.points.length) delete t.positions }
+      l.tracks = l.tracks.filter((t) => Object.keys(t).length > 1)
       if (list === attributeCues && l.main.cues?.some((q) => q.cue === id)) l.main.cues = l.main.cues.flatMap((q) => (q.cue !== id ? [q] : next === null ? [] : [{ ...q, cue: next }]))
       if (!l.main.positions?.length) delete l.main.positions
       if (!l.main.cues?.length) delete l.main.cues
@@ -231,7 +239,7 @@ function aboutChanges(x: StaticLook['about'], y: StaticLook['about']): string[] 
 
 /** Loops and looks that use a position or attribute cue. */
 export const usesOf = (p: Project, id: string): { id: string; name: string }[] => [
-  ...p.autoloops.filter((l) => l.main.positions?.some((q) => q.position === id) || l.main.cues?.some((q) => q.cue === id)),
+  ...p.autoloops.filter((l) => placesIn(l).some((q) => q.position === id) || l.main.cues?.some((q) => q.cue === id)),
   ...p.staticLooks.filter((l) => l.fixtures.some((f) => f.position === id)),
 ]
 
@@ -274,7 +282,7 @@ export function diffProjects(before: Project, after: Project): Difference[] {
     return [...(from !== to ? [`moved from bank ${from} to bank ${to}`] : []), ...(x.lengthBeats !== y.lengthBeats ? [`length changed from ${x.lengthBeats / 4} to ${y.lengthBeats / 4} bars`] : []), ...keys.flatMap((k) => edited(`main ${k}`, x.main[k], y.main[k])),
       ...[...new Set([...x.tracks, ...y.tracks].map((t) => t.fixture))].flatMap((f) => {
         const p = x.tracks.find((t) => t.fixture === f), q = y.tracks.find((t) => t.fixture === f)
-        return [...edited(`${f} intensity`, p?.intensity?.points, q?.intensity?.points), ...edited(`${f} own-intensity ranges`, p?.intensity?.active, q?.intensity?.active), ...edited(`${f} colour`, p?.colour, q?.colour), ...edited(`${f} movements`, p?.movements, q?.movements)]
+        return [...edited(`${f} intensity`, p?.intensity?.points, q?.intensity?.points), ...edited(`${f} own-intensity ranges`, p?.intensity?.active, q?.intensity?.active), ...edited(`${f} colour`, p?.colour, q?.colour), ...edited(`${f} strobe`, p?.strobe, q?.strobe), ...edited(`${f} positions`, p?.positions?.points, q?.positions?.points), ...edited(`${f} own-position ranges`, p?.positions?.active, q?.positions?.active), ...edited(`${f} movements`, p?.movements, q?.movements)]
       }), ...aboutChanges(x.about, y.about)]
   })
   compare('static look', before.staticLooks, after.staticLooks, (x, y) => [...(x.slot !== y.slot ? [`moved from slot ${x.slot} to slot ${y.slot}`] : []), ...tracks(x.fixtures, y.fixtures), ...aboutChanges(x.about, y.about)])

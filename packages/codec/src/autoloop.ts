@@ -22,13 +22,14 @@ interface TrackCommon {
   colours: ColourBlock[]
   positionMap: IdIndex[]
   positions: Placement[]
+  strobe: StrobeBlock[]
   movements: MovementBlock[]
   defA: number; defB: number; defC: number; defD: number
 }
 export interface FixtureTrack extends TrackCommon {
   /** Ranges where this fixture's intensity replaces the main track's. */
   intensityActive: Range[]
-  /** Only populated by factory loops; meaning unproven. */
+  /** Position override regions: where this fixture's positions replace the main track's. Movements and strobes need none. */
   extraRanges: Range[]
   f4: number
   defE: number
@@ -36,7 +37,6 @@ export interface FixtureTrack extends TrackCommon {
 export interface MainTrack extends TrackCommon {
   sel: number
   rows: { id: number; a: number; b: number; c: number }[]
-  strobe: StrobeBlock[]
 }
 export interface VenueSection { venue: string; tracks: FixtureTrack[] }
 export interface AutoloopFile {
@@ -90,6 +90,11 @@ function common(io: IO, t: Partial<TrackCommon>, middle: () => void) {
   return { intensity, defA, colours, defB, positionMap, positions, defC }
 }
 
+const strobeList = (io: IO, items: StrobeBlock[] | undefined) => io.list(items, (s): StrobeBlock => {
+  io.k('strobe', 1)
+  return { a: io.u32(s.a), b: io.u32(s.b), start: io.i32(s.start), end: io.i32(s.end), from: io.f64(s.from), to: io.f64(s.to) }
+})
+
 function movementList(io: IO, items: MovementBlock[] | undefined, refs: Refs): MovementBlock[] {
   io.k('movement list', 1, 1)
   return io.list(items, (m) => {
@@ -119,12 +124,12 @@ function fixtureTrack(io: IO, t: Partial<FixtureTrack>, refs: Refs): FixtureTrac
     intensityActive = io.list(t.intensityActive, range(io, 'intensity range'))
     f4 = io.u32(t.f4)
   })
-  io.k('fixture strobe list (populated lists are not supported)', 0)
+  const strobe = strobeList(io, t.strobe)
   const defD = io.u32(t.defD)
   io.k('fixture row', 1)
   const extraRanges = io.list(t.extraRanges, range(io, 'extra range'))
   const defE = io.u32(t.defE)
-  return { id, ...c, defD, defE, f4, intensityActive, extraRanges, movements: movementList(io, t.movements, refs) }
+  return { id, ...c, strobe, defD, defE, f4, intensityActive, extraRanges, movements: movementList(io, t.movements, refs) }
 }
 
 function mainTrack(io: IO, t: Partial<MainTrack>, refs: Refs): MainTrack {
@@ -141,10 +146,7 @@ function mainTrack(io: IO, t: Partial<MainTrack>, refs: Refs): MainTrack {
     }
     io.k('main track', 0, 0)
   })
-  const strobe = io.list(t.strobe, (s) => {
-    io.k('strobe', 1)
-    return { a: io.u32(s.a), b: io.u32(s.b), start: io.i32(s.start), end: io.i32(s.end), from: io.f64(s.from), to: io.f64(s.to) }
-  })
+  const strobe = strobeList(io, t.strobe)
   io.k('main track', 0)
   const defD = io.u32(t.defD)
   return { id, sel, rows, ...c, strobe, defD, movements: movementList(io, t.movements, refs) }
@@ -243,7 +245,7 @@ export function writeAutoloop(file: AutoloopFile): Uint8Array {
 const UNSET_DEFAULTS = { defA: UNSET, defB: UNSET, defC: UNSET, defD: UNSET }
 
 export function emptyFixtureTrack(id: number, positionMap: IdIndex[]): FixtureTrack {
-  return { id, intensity: [], intensityActive: [], f4: 1, colours: [], positionMap, positions: [], extraRanges: [], movements: [], ...UNSET_DEFAULTS, defE: UNSET }
+  return { id, intensity: [], intensityActive: [], f4: 1, colours: [], positionMap, positions: [], extraRanges: [], strobe: [], movements: [], ...UNSET_DEFAULTS, defE: UNSET }
 }
 
 export function newAutoloop(venue: { guid: string; name: string }, rows: number[], positionMap: IdIndex[], cueMap: IdIndex[], lengthBars = 16): AutoloopFile {

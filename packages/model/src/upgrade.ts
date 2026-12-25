@@ -8,8 +8,28 @@ import type { Source } from './translate.ts'
  */
 export function upgraded(p: Project, source: Source): Project {
   const schema = p.venue.schema as string
-  if (schema === 'venue/v3') return p
-  return withExtras(schema === 'venue/v1' ? fromFirst(p, source) : p, source)
+  if (schema === 'venue/v4') return p
+  return withOwn(schema === 'venue/v3' ? p : withExtras(schema === 'venue/v1' ? fromFirst(p, source) : p, source), source)
+}
+
+/**
+ * Projects opened before this app knew of positions and strobes on the track of a light have a `venue/v3`. What SoundSwitch had there is added,
+ * or exporting would delete it. A project from before could not hold any, so there is nothing of the user's to weigh it against.
+ */
+function withOwn(p: Project, source: Source): Project {
+  const known = new Set([...p.venue.fixtures, ...(p.venue.groups ?? [])].map((x) => x.id)), places = new Set(p.venue.positions.map((x) => x.id))
+  return {
+    ...p, venue: { ...p.venue, schema: 'venue/v4' },
+    autoloops: p.autoloops.map((l) => {
+      const own = (source.loops.get(l.id)?.readable.tracks ?? []).flatMap(({ fixture, strobe, positions }) => {
+        const mine = positions && { active: positions.active, points: positions.points.filter((q) => places.has(q.position)) }
+        return known.has(fixture) && (strobe || mine) ? [{ fixture, ...(strobe ? { strobe } : {}), ...(mine ? { positions: mine } : {}) }] : []
+      })
+      if (!own.length) return l
+      const add = new Map(own.map((t) => [t.fixture, t])), has = new Set(l.tracks.map((t) => t.fixture))
+      return normaliseLoop({ ...l, tracks: [...l.tracks.map((t) => ({ ...t, ...add.get(t.fixture) })), ...own.filter((t) => !has.has(t.fixture))] }, p.venue)
+    }),
+  }
 }
 
 /**
@@ -22,7 +42,7 @@ function withExtras(p: Project, source: Source): Project {
   const blocks = (now: Blocks, was: Blocks): Blocks => now?.map((c) => { const o = was?.find((x) => x.from === c.from && x.to === c.to && x.start === c.start && x.end === c.end); return o ? { ...o, ...c } : c })
   return {
     ...p,
-    venue: { ...p.venue, schema: 'venue/v3', fixtures: p.venue.fixtures.map((f) => { const x = fixtures.find((o) => o.id === f.id); return x ? { ...f, capabilities: x.capabilities, ...(x.colourExtras ? { colourExtras: x.colourExtras } : {}), ...(x.parts ? { parts: x.parts } : {}) } : f }) },
+    venue: { ...p.venue, fixtures: p.venue.fixtures.map((f) => { const x = fixtures.find((o) => o.id === f.id); return x ? { ...f, capabilities: x.capabilities, ...(x.colourExtras ? { colourExtras: x.colourExtras } : {}), ...(x.parts ? { parts: x.parts } : {}) } : f }) },
     autoloops: p.autoloops.map((l) => {
       const was = source.loops.get(l.id)?.readable
       if (!was) return l

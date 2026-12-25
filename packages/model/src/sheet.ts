@@ -1,5 +1,5 @@
 import { guessType } from './fixture-type.ts'
-import { lightAt, smokeAt, tracksFor } from './playback.ts'
+import { lightAt, placesFor, smokeAt, tracksFor } from './playback.ts'
 import { groupsOf, membersOf, venueOf } from './rig.ts'
 import { BEATS_PER_BAR, type Autoloop, type Fixture, type Project } from './schema.ts'
 
@@ -55,8 +55,9 @@ export function cueSheet(p: Project, loop: Autoloop): string {
     const start = inForce(p, loop, f, 0), end = inForce(p, loop, f, loop.lengthBeats)
     const left = end.filter((x) => !start.some((y) => y.split(' = ')[0] === x.split(' = ')[0]))
     if (left.length) look.push(`${name(f)}: ${left.join(', ')} is never set at beat 0, so it is still on when the loop repeats.`)
-    if (f.capabilities.position && !m.positions?.some((q) => q.beat <= 0) && parts.get(f.id)!.some((r) => !r.startsWith('dark'))) look.push(`${name(f)} has no position at beat 0, so it starts wherever the last loop left it.`)
-    if (f.capabilities.position) for (const id of new Set(m.positions?.map((q) => q.position))) { const q = p.venue.positions.find((x) => x.id === id); if (q && !q.aim.some((a) => a.fixture === f.id)) look.push(`${name(f)} is not in position "${q.name}", so it stays where it was.`) }
+    const places = f.capabilities.position ? placesFor(p.venue, loop, f.id) : []
+    if (f.capabilities.position && !places.some((q) => q.beat <= 0) && parts.get(f.id)!.some((r) => !r.startsWith('dark'))) look.push(`${name(f)} has no position at beat 0, so it starts wherever the last loop left it.`)
+    for (const id of new Set(places.map((q) => q.position))) { const q = p.venue.positions.find((x) => x.id === id); if (q && !q.aim.some((a) => a.fixture === f.id)) look.push(`${name(f)} is not in position "${q.name}", so it stays where it was.`) }
   }
   const changes = parts.size ? Array.from({ length: bars }, (_, i) => i).filter((i) => i > 0 && [...parts.values()].some((r) => r[i] !== r[i - 1])) : []
   out.push('', `Something changes at bar: ${changes.map((i) => i + 1).join(', ') || 'none; the loop looks the same from start to end'}`)

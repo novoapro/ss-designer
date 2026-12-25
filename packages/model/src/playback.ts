@@ -32,6 +32,22 @@ export interface Light { /** As the eye gets it. */ colour: string | undefined; 
 /** The tracks that decide what a light does, the strongest first: its own, then those of the groups it is in. The main track comes after them. */
 export const tracksFor = (venue: Pick<VenueInfo, 'fixtures' | 'groups'>, loop: Autoloop, id: string) => [id, ...groupsOf(venue, id).map((g) => g.id)].flatMap((x) => loop.tracks.find((t) => t.fixture === x) ?? [])
 
+type Placed = { beat: number; position: string }
+/** Everywhere a loop uses a position: on the main track and on those of lights and groups. */
+export const placesIn = (loop: Autoloop): Placed[] => [...(loop.main.positions ?? []), ...loop.tracks.flatMap((t) => t.positions?.points ?? [])]
+/** Where a head is sent, in time order: its own positions inside their ranges, then those of its group, and the main ones everywhere else. */
+export function placesFor(venue: Pick<VenueInfo, 'fixtures' | 'groups'>, loop: Autoloop, id: string): Placed[] {
+  const sorted = (l: Placed[] | undefined) => [...(l ?? [])].sort((a, b) => a.beat - b.beat), main = sorted(loop.main.positions)
+  const own = tracksFor(venue, loop, id).flatMap((t) => (t.positions ? [{ active: t.positions.active, points: sorted(t.positions.points) }] : []))
+  if (!own.length) return main
+  const last = (l: Placed[], beat: number) => l.findLast((p) => p.beat <= beat)?.position
+  const at = (beat: number) => { for (const t of own) if (t.active.some((r) => r.from <= beat && r.to > beat)) { const p = last(t.points, beat); if (p) return p } return last(main, beat) }
+  const beats = [...new Set([...main.map((p) => p.beat), ...own.flatMap((t) => [...t.points.map((p) => p.beat), ...t.active.flatMap((r) => [r.from, r.to])])])].filter((b) => b < loop.lengthBeats || main.some((p) => p.beat === b)).sort((a, b) => a - b)
+  const out: Placed[] = []
+  for (const beat of beats) { const position = at(beat); if (position && (out.at(-1)?.position !== position || main.some((p) => p.beat === beat))) out.push({ beat, position }) }
+  return out
+}
+
 /** What a fixture should roughly be doing at a beat: its own track wins over its group, and that over the main track. */
 export function lightAt(venue: Pick<VenueInfo, 'fixtures' | 'groups'>, loop: Autoloop, f: Fixture, beat: number): Light {
   const tracks = tracksFor(venue, loop, f.id), c = f.capabilities
@@ -46,8 +62,8 @@ export function lightAt(venue: Pick<VenueInfo, 'fixtures' | 'groups'>, loop: Aut
   }
   const at = (l?: { from: number; to: number }[]) => !!l?.some((r) => r.from <= beat && r.to > beat)
   return {
-    colour, said: words, level: own ?? levelAt(loop.main.intensity, beat) ?? 100, strobe: c.strobe && at(loop.main.strobe),
-    position: c.position ? loop.main.positions?.findLast((p) => p.beat <= beat)?.position : undefined, moving: c.position && (tracks.some((t) => at(t.movements)) || at(loop.main.movements)),
+    colour, said: words, level: own ?? levelAt(loop.main.intensity, beat) ?? 100, strobe: c.strobe && (tracks.some((t) => at(t.strobe)) || at(loop.main.strobe)),
+    position: c.position ? placesFor(venue, loop, f.id).findLast((p) => p.beat <= beat)?.position : undefined, moving: c.position && (tracks.some((t) => at(t.movements)) || at(loop.main.movements)),
   }
 }
 
@@ -63,7 +79,7 @@ const PATHS: Record<Move['shape'], (a: number) => [number, number]> = {
 export function headAt(project: Project, loop: Autoloop, fixture: string, beat: number): MotorAim | undefined {
   const setup = headSetup(project.venue, project.notes, fixture), signs = motorSigns(setup, project.venue, fixture)
   const at = (id?: string): MotorAim | undefined => project.venue.positions.find((p) => p.id === id)?.aim.find((q) => q.fixture === fixture)
-  const list = [...(loop.main.positions ?? [])].sort((a, b) => a.beat - b.beat), i = list.findLastIndex((p) => p.beat <= beat)
+  const list = placesFor(project.venue, loop, fixture), i = list.findLastIndex((p) => p.beat <= beat)
   const now = at((list[i] ?? list.at(-1))?.position), before = at(list.at(i - 1)?.position) ?? now
   const t = i >= 0 ? Math.min(1, beat - list[i]!.beat) : 1, on = (l?: Move[]) => l?.find((m) => m.from <= beat && m.to > beat)
   const m = tracksFor(project.venue, loop, fixture).map((t) => on(t.movements as Move[] | undefined)).find(Boolean) ?? on(loop.main.movements as Move[] | undefined)

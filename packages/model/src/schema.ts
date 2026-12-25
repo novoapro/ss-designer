@@ -40,7 +40,12 @@ export const FixtureTrack = z.strictObject({
     points: z.array(IntensityPoint),
   }).optional(),
   colour: z.array(ColourBlock).optional().describe('Overrides the main colour wherever a block exists'),
-  movements: z.array(Movement).optional(),
+  strobe: z.array(StrobeBlock).optional().describe('Overrides the main strobe wherever a block exists; elsewhere the main strobe still reaches it'),
+  positions: z.strictObject({
+    active: z.array(z.strictObject(range)).describe('Where this moving head ignores the main positions and follows its own points'),
+    points: z.array(z.strictObject({ beat, position: z.string() })),
+  }).optional(),
+  movements: z.array(Movement).optional().describe('Overrides the main movement wherever a block exists'),
 })
 
 const buttonColour = z.string().regex(/^#(?!000000)[0-9A-Fa-f]{6}$/, 'must be a colour such as #FF0000, and not black: SoundSwitch takes black as "no colour"')
@@ -184,7 +189,7 @@ export interface VenueName { id: string; name: string; lookSlots: number; tag?: 
 /** A group of lights, or a light with several parts. `members` are the fixtures and groups directly in it. */
 export interface FixtureGroup { id: string; name: string; venue?: string; members: string[] }
 export interface VenueInfo {
-  schema: 'venue/v3'
+  schema: 'venue/v4'
   id: string; name: string
   fixtures: Fixture[]
   positions: VenueLists['positions']

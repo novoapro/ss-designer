@@ -111,8 +111,8 @@ Sort by what each fixture can do and where it stands, then give each **group** o
 - **Levels show rank.** As a start: lead 80 to 100%, support 30 to 60%, texture 20 to 50%, rest 0%. Two groups at 100% have no rank, so keep that for the peak.
 - `main` drives every fixture at once. Put the shared base there, then use tracks to give fixtures their own part, or 0% to rest them. A loop in which no fixture ever differs from `main` has no design.
 - **Never copy `main` into a track.** What a track leaves out follows its group's track, if it has one, and then `main`. So write only what differs:
-  - **Per layer:** a head with its own colour but the shared pulse gets `colour` and no `intensity`. The same goes for `movements`. Strobe and positions are on `main` only, so they never need a track.
-  - **Per phrase:** a fixture that differs only in bars 9-12 gets colour blocks, `active` ranges and movements for those bars, and nothing for the rest.
+  - **Per layer:** a head with its own colour but the shared pulse gets `colour` and no `intensity`. The same goes for `strobe`, `positions` and `movements`. Attribute cues are on `main` only.
+  - **Per phrase:** a fixture that differs only in bars 9-12 gets colour, strobe and movement blocks and `active` ranges for those bars, and nothing for the rest.
   - **Nothing differs:** no track at all. An empty track is right, not unfinished.
   - The one reason to repeat `main` in a light's track is to get it back from a group track that does something else.
 

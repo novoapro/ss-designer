@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Autoloop, Issue } from '../api'
-import { shownIn, treeOf } from '../../../../packages/model/src/rig.ts'
+import { shownIn, targetsOf, treeOf } from '../../../../packages/model/src/rig.ts'
 import { create, Details } from '../screens/Cues'
 import { EditableText, Icon, Issues, NoteField, useUnsaved, withNote, type Save, type ScreenProps } from '../ui'
 import { AboutDialog } from '../about'
 import { ask, Dialog } from '../dialog'
-import { addItem, changed, changeLength, isMark, itemKey, laneItems, LENGTHS, moveItems, newItem, onlyFor, replaceIn, startOf, swapped, TITLES, toItems, toLoop, usedBy, type Ev, type Item, type Kind, type Mark } from './model'
+import { addItem, changed, changeLength, fillSpan, isMark, kindsOf, itemKey, laneItems, LENGTHS, moveItems, newItem, onlyFor, replaceIn, startOf, swapped, TITLES, toItems, toLoop, usedBy, type Ev, type Item, type Kind, type Mark, type Span } from './model'
 import { Filter, filterOf, KINDS, type Hidden } from './Filter'
-import { Inspector, Library } from './Panel'
+import { Inspector, Library, SpanPanel } from './Panel'
 import { Playhead, useBpm, usePlaying } from './playhead'
 import { RandomDialog } from './Random'
 import { Stage } from './Stage'
@@ -22,7 +22,7 @@ interface State { base: Autoloop; items: Item[] }
 export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps & { loop: Autoloop; onBack: () => void }) {
   const [first, setFirst] = useState<State>(() => ({ base: loop, items: toItems(loop) }))
   const [history, setHistory] = useState({ past: [] as State[], now: first, future: [] as State[] })
-  const [selected, setSelected] = useState(new Set<number>())
+  const [selected, setSelected] = useState(new Set<number>()), [marked, setSpan] = useState<Span>()
   const [view] = useState(() => { const key = `${location.hash.split('/')[0]}/${loop.id}`, v = views.get(key) ?? { snap: 1, zoom: 1, beat: 0, scroll: { left: 0, top: 0 }, toggled: {}, things: new Set<string>() }; views.set(key, v); return v })
   const [snap, setSnap] = useState(view.snap), [zoom, setZoom] = useState(view.zoom)
   const [json, setJson] = useState<string>(), [issues, setIssues] = useState<Issue[]>([]), [note, setNote] = useState('')
@@ -48,6 +48,8 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
   const { base, items } = history.now, length = base.lengthBeats, dirty = history.now !== first
   const current = useMemo(() => toLoop(base, items), [base, items])
   const chosen = items.filter((i) => selected.has(i.id))
+  // Selected beats without anything in them. They go when an event is selected, or when their track or all their lanes are no longer there.
+  const span = marked && !chosen.length && marked.to <= length && owners.has(marked.owner) && marked.kinds.some((k) => !away.has(filterOf(k))) ? marked : undefined, spanTarget = useMemo(() => targetsOf(project.venue).find((t) => t.id === span?.owner), [project, span])
   const oneColour = byColour?.ids === selected && chosen.length ? byColour.colours.findLast((ev) => chosen.every((i) => isMark(i, { kind: 'colour', ev }))) : undefined
   const tracks = useMemo(() => new Set(['main', ...shownIn(tree, new Set())]), [tree]) // all of this venue
 
@@ -59,6 +61,7 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
   useUnsaved(dirty || jsonEdited)
   // The other way round: choosing something else in the timeline lets go of what the library pointed out.
   useEffect(() => { if (lit && items.some((i) => selected.has(i.id) && !isMark(i, lit))) setLit(undefined) }, [selected, items, lit])
+  useEffect(() => { if (chosen.length) setSpan(undefined) }, [chosen.length])
   useEffect(() => { if (note) { const t = setTimeout(() => setNote(''), 4000); return () => clearTimeout(t) } }, [note])
 
   /** Choosing lights in one venue leaves the choice made in another. What goes off the screen is no longer selected, so no key can change it unseen. */
@@ -95,6 +98,19 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
     if (!made) return setNote(`There is no room for that on the ${TITLES[kind].toLowerCase()} track here.`)
     if (things.has(itemKey(made.item))) return setNote('That is hidden by the filter now. Show it to add it.')
     commit({ items: made.items }); setSelected(new Set([made.item.id]))
+  }
+  /** What is hidden by the filter as a single thing comes back when it is made anew. */
+  const reveal = (made: Item[]) => { const mine = new Set(made.map(itemKey)); if ([...mine].some((k) => things.has(k))) { const left = new Set([...things].filter((k) => !mine.has(k))); setThings(left); view.things = left } }
+  /** Puts something in the selected beats, on their track. */
+  const fill = (kind: Kind, ev?: Ev) => {
+    if (!span) return
+    const what = TITLES[kind].toLowerCase()
+    if (!kindsOf(spanTarget).includes(kind)) return setNote(`The selected track takes no ${what}.${kind === 'cues' ? ' Select beats on the main track for that.' : ''}`)
+    if (away.has(filterOf(kind))) return setNote(`${TITLES[kind]} is hidden by the filter now. Show it to add something there.`)
+    if (quiet.has(ev?.position ?? ev?.cue ?? '')) return setNote('That is only for lights that are hidden now. Show them to add it.')
+    const next = fillSpan(items, length, span, kind, ev)
+    if (!next) return setNote(`The ${what} track has something in these beats already.`)
+    commit({ items: next.items }); setSelected(next.made); reveal(next.items.filter((i) => next.made.has(i.id)))
   }
   const remove = () => { if (chosen.length) { commit({ items: items.filter((i) => !selected.has(i.id)) }); setSelected(new Set()) } }
   const paste = (all: Item[], at: number) => {
@@ -163,10 +179,10 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
     if (cmd && k === 'd') return run(duplicate)
     if (cmd && k === 'a') return run(() => setSelected(new Set(items.filter(onScreen).map((i) => i.id)))) // not what is hidden, or belongs to another venue
     if (cmd && k === 'c' && chosen.length) return run(() => { clipboard.current = chosen })
-    if (cmd && k === 'v') return run(() => paste(clipboard.current, playhead.beat))
+    if (cmd && k === 'v') return run(() => paste(clipboard.current, span?.from ?? playhead.beat))
     if (cmd) return
     if (k === ' ' && !(e.target as HTMLElement).closest('button:not([data-item])')) return run(() => playhead.toggle())
-    if (k === 'escape') { setLit(undefined); return setSelected(new Set()) }
+    if (k === 'escape') { setLit(undefined); setSpan(undefined); return setSelected(new Set()) }
     if ((k === 'backspace' || k === 'delete') && chosen.length) return run(remove)
     if (k.startsWith('arrow') && chosen.length) {
       const by = snap || 0.05, x = k === 'arrowleft' ? -by : k === 'arrowright' ? by : 0, y = k === 'arrowup' ? 1 : k === 'arrowdown' ? -1 : 0
@@ -209,12 +225,11 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
         <button className="primary" disabled={!dirty || json !== undefined} onClick={() => void submit()}>Save</button>
       </header>
       <Issues issues={issues} />
-      {random && <RandomDialog project={project} items={items} chosen={chosen} length={length} bpm={bpm} owners={owners} away={away} onCancel={() => setRandom(false)} onUse={({ kind, owner, from, to, events }) => {
+      {random && <RandomDialog project={project} items={items} chosen={chosen} span={span} length={length} bpm={bpm} owners={owners} away={away} onCancel={() => setRandom(false)} onUse={({ kind, owner, from, to, events }) => {
         const next = replaceIn(items, length, owner, kind, from, to, events)
         setRandom(false); commit({ items: next.items }); setSelected(next.made)
         // The filter can hide single colours and strobes. New ones are always shown.
-        const mine = new Set(next.items.filter((i) => next.made.has(i.id)).map(itemKey))
-        if ([...mine].some((k) => things.has(k))) { const left = new Set([...things].filter((k) => !mine.has(k))); setThings(left); view.things = left }
+        reveal(next.items.filter((i) => next.made.has(i.id)))
       }} />}
       {grow && <Dialog title={`Make the loop ${grow / 4} bars long`} onCancel={() => setGrow(undefined)} actions={<><button onClick={() => resize(grow, false)}>Leave them empty</button><button className="primary" onClick={() => resize(grow, true)}>Repeat the first {length / 4} bars</button></>}><p>What should fill bars {length / 4 + 1} to {grow / 4}?</p></Dialog>}
       {json !== undefined ? <section className="json"><textarea aria-label="Loop JSON" spellCheck={false} value={json} onChange={(e) => setJson(e.target.value)} /><div className="row"><button className="primary" onClick={useJson}>Use this JSON</button><button onClick={() => { setJson(undefined); setIssues([]) }}>Cancel</button></div></section> : <>
@@ -224,15 +239,16 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
           <button title="Fill bars with random colours, intensity or strobes" onClick={() => { playhead.stop(); setRandom(true) }}><Icon name="dice" />Random</button>
         </div>
         <div className="workspace">
-          <Timeline project={project} lit={lit} away={away} tree={tree} owners={owners} isShown={(i) => onScreen(i) || (selected.has(i.id) && owners.has(i.owner)) /* changing the chosen event does not make it vanish */} toggled={view.toggled} items={items} length={length} selected={selected} snap={snap} zoom={zoom} playhead={playhead} scroll={view.scroll} onSelect={(ids) => { setSelected(ids); if (!ids.size) setLit(undefined) }} onOpen={(i) => void openDetails(i)} onCommit={(i) => commit({ items: i })} onAdd={add} onZoom={setZoom} />
+          <Timeline project={project} lit={lit} away={away} tree={tree} owners={owners} isShown={(i) => onScreen(i) || (selected.has(i.id) && owners.has(i.owner)) /* changing the chosen event does not make it vanish */} toggled={view.toggled} items={items} length={length} selected={selected} span={span} snap={snap} zoom={zoom} playhead={playhead} scroll={view.scroll} onSelect={(ids, beats) => { setSelected(ids); setSpan(beats); if (!ids.size) setLit(undefined) }} onOpen={(i) => void openDetails(i)} onCommit={(i) => commit({ items: i })} onAdd={add} onZoom={setZoom} />
           <aside>
             {chosen.length > 0 && <Inspector project={project} onTone={(shape, c) => void save({ movementColours: { [shape]: c ?? null } }, { keep: true })} chosen={chosen} length={length} onDelete={remove} onDuplicate={duplicate} onChange={(id, ev) => commit({ items: items.map((i) => (i.id === id ? { ...i, ev } : i)) }, `edit-${id}`)} />}
-            {!chosen.length && !details && <section aria-label="About this loop"><header><h2>About this loop</h2></header><NoteField value={base.about?.note ?? ''} placeholder="Slow and warm for the first dance. The heads lead, the washes only breathe." onChange={(note) => commit((now) => ({ base: { ...now.base, ...withNote(now.base.about, note) } }), 'note')} /></section>}
+            {span && <SpanPanel project={project} span={span} target={spanTarget} onFill={fill} onRandom={() => { playhead.stop(); setRandom(true) }} onClear={() => setSpan(undefined)} />}
+            {!chosen.length && !span && !details && <section aria-label="About this loop"><header><h2>About this loop</h2></header><NoteField value={base.about?.note ?? ''} placeholder="Slow and warm for the first dance. The heads lead, the washes only breathe." onChange={(note) => commit((now) => ({ base: { ...now.base, ...withNote(now.base.about, note) } }), 'note')} /></section>}
             {details && <div className="details" data-tab={project.venue.positions.some((p) => p.id === details) ? 'positions' : 'cues'} inert={saving}><Details id={details} project={project} whole={wholeNow} save={saveDetails} close={() => void closeDetails()} copy={() => void copyDetails()} onDirty={hold} /></div>}
-            <Library project={project} items={items} lit={lit} onFind={find} swap={oneColour} recolour={chosen.length && chosen.every((i) => i.kind === 'colour') ? (ev, from) => {
+            <Library project={project} items={items} lit={lit} span={span} onFind={find} swap={oneColour} recolour={chosen.length && chosen.every((i) => i.kind === 'colour') ? (ev, from) => {
               commit({ items: items.map((i) => (selected.has(i.id) ? { ...i, ev: from ? swapped(i.ev, from, ev) : changed(i.ev, ev) } : i)) }, 'recolour')
               if (byColour?.ids === selected) setByColour({ ids: selected, colours: [...byColour.colours, { start: ev.start ?? ev.end!, end: ev.start ?? ev.end!, startExtra: ev.startExtra ?? ev.endExtra, endExtra: ev.startExtra ?? ev.endExtra }] })
-            } : undefined} onAdd={(kind, ev) => add('main', kind, playhead.beat, ev)} />
+            } : undefined} onAdd={(kind, ev) => span ? fill(kind, ev) : add('main', kind, playhead.beat, ev)} />
           </aside>
         </div>
         <footer className="hints">{note ? <b role="status">{note}</b> : <>{HINTS.map(([k, t]) => <span key={k}><kbd>{k}</kbd>{t}</span>)}<span className="grow" /><span>Preview is approximate</span></>}</footer>

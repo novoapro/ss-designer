@@ -9,9 +9,9 @@ Recipes in beats. `A`, `B`, `C` are fixtures or groups in the order they stand i
 | Intensity | `main`, or a track inside its `active` ranges | Its own points |
 | Colour | `main`, or a track | Its own blocks |
 | Movement shape | `main`, or a head's track | Its own shape, size, speed, `reverse` |
-| Position | `main` only | A position already aims **each** head: make positions in which the heads differ |
+| Position | `main`, or a head's track inside its `active` ranges | A position already aims **each** head, so first make positions in which the heads differ. Use a track when one head should change at another time, or stay while the others go |
 | Attribute cues | `main` only | A cue can hold different values per fixture, or name only one |
-| Strobe | `main` only, reaches all | Put the others at 0% in their tracks, or use a strobe attribute of one fixture |
+| Strobe | `main`, which reaches all, or a track | Its own blocks. To strobe only some, leave `main` without strobe and put it on their tracks |
 
 A fixture without a dimmer, or one running a built-in program, may ignore 0%. Switch it off with its cue.
 
@@ -105,7 +105,7 @@ Two groups share a bar or two, and leave each other room.
 
 Leave at least 1 beat between a position and the movement after it, 2 for a wide swing. At beat 0 the heads may come from another loop, so start the first movement at beat 1 or 2. When positions follow each other every 2 or 4 beats, use no shapes there: the changes are the movement.
 
-**Heads one after the other.** Positions reach all heads at once, but a position in which only one head has moved makes only that one travel. Make the steps between two pictures: both low, A high, both high. Placed 2 or 4 beats apart, the heads follow each other. Four heads need three steps in between: use it for one special change.
+**Heads one after the other.** Give each head that should move later its own `positions` for just that stretch: `main` goes to the new picture at beat 32, and head B holds the old one with `active` 32 to 34. When the range ends it follows `main` again, so it travels 2 beats later. No extra positions are needed, however many heads there are. The rule about movements holds for each head by itself: none on it while it travels.
 
 ## Hiding and showing changes
 

@@ -1,6 +1,6 @@
 import {
   attributesOf, compareGuids, emptyFixtureTrack, mainVenue, newAutoloop, UNSET,
-  type AutoloopFile, type ColourBlock, type IdIndex, type Look, type AttributeCue, type MovementBlock, type Position, type Venue as FileVenue,
+  type AutoloopFile, type ColourBlock, type IdIndex, type Look, type AttributeCue, type MovementBlock, type Position, type Venue as FileVenue, type StrobeBlock,
 } from '@ssd/codec'
 import { BEATS_PER_BAR, MOVEMENT_SHAPES, NAME_LIMIT, type Autoloop, type Fixture, type FixtureTrack, type LookFixture, type Project, type StaticLook, type VenueInfo } from './schema.ts'
 import { packExtra, PART_TYPES, PARTS, tidyExtra, unpackExtra, type Extra } from './extra.ts'
@@ -90,7 +90,7 @@ export function describeVenues(venues: Venue[]): VenueInfo {
   }))
   const groups = venues.flatMap((v) => [...v.groups].sort((a, b) => a.row - b.row).map((g) => ({ id: groupId(v, g.row), name: named(g.name, 'Unnamed group'), ...at(v), members: g.members.map((row) => (v.groups.some((x) => x.row === row) ? groupId : fixtureId)(v, row)) })))
   return {
-    schema: 'venue/v3', id: main.guid, name: main.name, fixtures,
+    schema: 'venue/v4', id: main.guid, name: main.name, fixtures,
     positions: main.positions.map((p) => ({ id: p.guid, name: named(p.name, 'Unnamed position'), aim: venues.flatMap((v) => (v.positions.find((x) => x.guid === p.guid)?.aim ?? []).map((a) => ({ fixture: fixtureId(v, a.row), pan: unit(a.pan), tilt: unit(a.tilt) }))) })),
     attributeCues: main.attributeCues.map((c) => ({
       id: c.guid, name: named(c.name, 'Unnamed cue'),
@@ -163,6 +163,8 @@ const movementIn = (m: ReadableMovement): MovementBlock => ({
   start: toTick(m.from), end: toTick(m.to), shape: MOVEMENT_SHAPES.indexOf(m.shape), flag: m.reverse ? 1 : 0,
   params: [m.speed.start / 100, m.speed.end / 100, m.size.start / 100, m.size.end / 100],
 })
+const strobeOut = (s: StrobeBlock) => ({ from: toBeat(s.start), to: toBeat(s.end), start: round(s.from, 2), end: round(s.to, 2) })
+const strobeIn = (s: { from: number; to: number; start: number; end: number }): StrobeBlock => ({ a: 1, b: 1, start: toTick(s.from), end: toTick(s.to), from: s.start, to: s.end })
 const pointOut = (p: { tick: number; value: number }) => ({ beat: toBeat(p.tick), percent: toPercent(p.value) })
 const pointIn = (p: { beat: number; percent: number }) => ({ tick: toTick(p.beat), tick2: toTick(p.beat), value: fromPercent(p.percent), flag: 0 })
 
@@ -174,30 +176,32 @@ export function loopToReadable(file: AutoloopFile, venues: Venue[], slot: number
     return (p: { tick: number; index: number }) => byIndex.get(p.index)
   }
   const position = place(m.positionMap, venues[0]!.positions), cue = place(file.cueMap, venues[0]!.attributeCues)
+  const placed = (list: { tick: number; index: number }[]) => list.flatMap((p) => { const g = position(p); return g ? [{ beat: toBeat(p.tick), position: g }] : [] })
   return {
     schema: 'autoloop/v1', id: loopId(slot), slot, name: named(name, `Autoloop ${slot}`), lengthBeats: file.lengthBars * BEATS_PER_BAR,
     main: tidy({
       intensity: m.intensity.map(pointOut),
       colour: m.colours.map(colourOut),
-      strobe: m.strobe.map((s) => ({ from: toBeat(s.start), to: toBeat(s.end), start: round(s.from, 2), end: round(s.to, 2) })),
-      positions: m.positions.flatMap((p) => { const g = position(p); return g ? [{ beat: toBeat(p.tick), position: g }] : [] }),
+      strobe: m.strobe.map(strobeOut),
+      positions: placed(m.positions),
       movements: shaped(m.movements),
       cues: file.cues.flatMap((c) => { const g = cue(c); return g ? [{ beat: toBeat(c.tick), cue: g }] : [] }),
     }),
     tracks: rowsOf(venues).flatMap(({ id, venue, row }): FixtureTrack[] => {
       const t = file.sections.find((s) => s.venue === venue.guid)?.tracks.find((x) => x.id === row)
-      if (!t || !(t.intensity.length || t.intensityActive.length || t.colours.length || t.movements.some((x) => x.shape >= 0))) return []
+      if (!t || !(t.intensity.length || t.intensityActive.length || t.colours.length || t.strobe.length || t.positions.length || t.extraRanges.length || t.movements.some((x) => x.shape >= 0))) return []
       return [normalTrack({
         fixture: id,
         intensity: { active: t.intensityActive.map((r) => ({ from: toBeat(r.start), to: toBeat(r.end) })), points: t.intensity.map(pointOut) },
-        colour: t.colours.map(colourOut), movements: shaped(t.movements),
+        colour: t.colours.map(colourOut), strobe: t.strobe.map(strobeOut), movements: shaped(t.movements),
+        positions: { active: t.extraRanges.map((r) => ({ from: toBeat(r.start), to: toBeat(r.end) })), points: placed(t.positions) },
       })]
     }),
   }
 }
 
 const normalTrack = (t: FixtureTrack): FixtureTrack =>
-  tidy({ ...t, intensity: t.intensity && (t.intensity.active.length || t.intensity.points.length) ? t.intensity : undefined })
+  tidy({ ...t, intensity: t.intensity && (t.intensity.active.length || t.intensity.points.length) ? t.intensity : undefined, positions: t.positions && (t.positions.active.length || t.positions.points.length) ? t.positions : undefined })
 
 /**
  * The order lights and groups have inside loops and looks: per venue, groups first, by number. Not the order SoundSwitch lists them in, because
@@ -223,17 +227,19 @@ export function normaliseLoop(loop: Autoloop, venue: VenueInfo): Autoloop {
   const points = (list?: { beat: number; percent: number }[]) => list?.map((q) => ({ beat: beat(q.beat), percent: level(q.percent) }))
   const pair = (q: { start: number; end: number }) => ({ start: level(q.start), end: level(q.end) })
   const mv = (list?: ReadableMovement[]) => list?.map(({ reverse, ...m }) => ({ ...span(m), speed: pair(m.speed), size: pair(m.size), ...(reverse ? { reverse } : {}) }))
+  const strobes = (list?: { from: number; to: number; start: number; end: number }[]) => list?.map((s) => ({ ...span(s), ...pair(s) }))
   const order = placeOf(venue)
   const m = loop.main
   return {
     ...loop,
     main: tidy({
-      ...m, intensity: points(m.intensity), colour: m.colour?.map(tint), strobe: m.strobe?.map((s) => ({ ...span(s), ...pair(s) })), movements: mv(m.movements),
+      ...m, intensity: points(m.intensity), colour: m.colour?.map(tint), strobe: strobes(m.strobe), movements: mv(m.movements),
       positions: m.positions?.map((p) => ({ ...p, beat: beat(p.beat) })), cues: m.cues?.map((c) => ({ ...c, beat: beat(c.beat) })),
     }),
     tracks: loop.tracks.map((t) => normalTrack({
       ...t, colour: t.colour?.map(tint), movements: mv(t.movements),
       intensity: t.intensity && { active: t.intensity.active.map(span), points: points(t.intensity.points)! },
+      strobe: strobes(t.strobe), positions: t.positions && { active: t.positions.active.map(span), points: t.positions.points.map((p) => ({ ...p, beat: beat(p.beat) })) },
     }))
       .filter((t) => Object.keys(t).length > 1 || !order.has(t.fixture))
       .sort((a, b) => (order.get(a.fixture) ?? 9999) - (order.get(b.fixture) ?? 9999)),
@@ -271,18 +277,19 @@ export function readableToLoop(loop: Autoloop, venues: Venue[], before?: { file:
 
   if (changed('intensity')) { m.intensity = (main.intensity ?? []).map(pointIn); if (!before || m.sel === -1 || !m.intensity.length) m.sel = m.intensity.length ? 0 : -1 }
   if (changed('colour')) m.colours = (main.colour ?? []).map(colourIn)
-  if (changed('strobe')) m.strobe = (main.strobe ?? []).map((s) => ({ a: 1, b: 1, start: toTick(s.from), end: toTick(s.to), from: s.start, to: s.end }))
+  if (changed('strobe')) m.strobe = (main.strobe ?? []).map(strobeIn)
   if (changed('movements')) m.movements = (main.movements ?? []).map(movementIn)
-  if (changed('positions')) {
-    let map = m.positionMap
-    m.positions = (main.positions ?? []).map((p) => {
-      const got = indexFor(map, p.position, venue.positions.find((x) => x.guid === p.position)!.index)
-      map = got.map
+  /** Every track of a loop carries the same map of positions, so a new one goes into all of them. */
+  const place = (list: { beat: number; position: string }[]) => {
+    const out = list.map((p) => {
+      const got = indexFor(m.positionMap, p.position, venue.positions.find((x) => x.guid === p.position)!.index)
+      m.positionMap = got.map
       return { tick: toTick(p.beat), index: got.index }
     })
-    m.positionMap = map
-    for (const s of file.sections) for (const t of s.tracks) t.positionMap = map
+    for (const s of file.sections) for (const t of s.tracks) t.positionMap = m.positionMap
+    return out
   }
+  if (changed('positions')) m.positions = place(main.positions ?? [])
   if (changed('cues')) {
     file.cues = (main.cues ?? []).map((c) => {
       const got = indexFor(file.cueMap, c.cue, venue.attributeCues.find((x) => x.guid === c.cue)!.index)
@@ -307,6 +314,11 @@ export function readableToLoop(loop: Autoloop, venues: Venue[], before?: { file:
       track.intensityActive = (now?.intensity?.active ?? []).map((r) => ({ start: toTick(r.from), end: toTick(r.to) }))
     }
     if (!same(now?.colour, was?.colour)) track.colours = (now?.colour ?? []).map(colourIn)
+    if (!same(now?.strobe, was?.strobe)) track.strobe = (now?.strobe ?? []).map(strobeIn)
+    if (!same(now?.positions, was?.positions)) {
+      track.positions = place(now?.positions?.points ?? [])
+      track.extraRanges = (now?.positions?.active ?? []).map((r) => ({ start: toTick(r.from), end: toTick(r.to) }))
+    }
     if (!same(now?.movements, was?.movements)) track.movements = (now?.movements ?? []).map(movementIn)
   }
   return file
@@ -328,7 +340,7 @@ export function cleanLoop(file: AutoloopFile, venues: Venue[]): string[] {
   }
   const drop = file.sections.flatMap((s) => s.tracks.filter((t) => !rows.get(s.venue)!.has(t.id)))
   if (drop.length) {
-    const full = drop.filter((t) => t.intensity.length || t.colours.length || t.movements.length || t.positions.length || t.extraRanges.length)
+    const full = drop.filter((t) => t.intensity.length || t.colours.length || t.movements.length || t.positions.length || t.extraRanges.length || t.strobe.length)
     for (const s of file.sections) s.tracks = s.tracks.filter((t) => rows.get(s.venue)!.has(t.id))
     if (full.length) removed.push(`programming on ${full.length} removed fixture${full.length > 1 ? 's' : ''} (old row ${full.map((t) => t.id).join(', ')})`)
     if (drop.length > full.length) removed.push(`${drop.length - full.length} empty row${drop.length - full.length > 1 ? 's' : ''} of removed fixtures`)
@@ -341,7 +353,7 @@ export function cleanLoop(file: AutoloopFile, venues: Venue[]): string[] {
   }
   const p = prune(file.main.positionMap, main.positions), c = prune(file.cueMap, main.attributeCues)
   if (p.dead.size) {
-    const n = file.main.positions.filter((x) => p.dead.has(x.index)).length
+    const n = [file.main, ...file.sections.flatMap((s) => s.tracks)].flatMap((t) => t.positions).filter((x) => p.dead.has(x.index)).length
     file.main.positions = file.main.positions.filter((x) => !p.dead.has(x.index))
     file.main.positionMap = p.map
     for (const t of file.sections.flatMap((s) => s.tracks)) { t.positionMap = p.map; t.positions = t.positions.filter((x) => !p.dead.has(x.index)) }

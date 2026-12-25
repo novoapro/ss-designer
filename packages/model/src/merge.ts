@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { normaliseLook, normaliseLoop, same, stable } from './convert.ts'
+import { placesIn } from './playback.ts'
 import { groupsOf, membersOf, newGroupId, parentOf, setGroups, venueOf, venuesOf } from './rig.ts'
 import { LOOPS_PER_BANK, LOOP_SLOTS, type Autoloop, type FixtureGroup, type Project, type StaticLook, type VenueInfo } from './schema.ts'
 
@@ -252,7 +253,7 @@ export function mergeProjects(base: Project, mine: Project, theirs: Project, cho
   const restore = <T extends Shared>(list: T[], used: Set<string>, all: T[], fits: (x: T) => T) => {
     for (const id of used) if (!list.some((x) => x.id === id)) { const x = all.find((o) => o.id === id); if (x) { list.push(fits(x)); notes.push(`"${x.name}" was deleted on one side but is still used, so it was kept`) } }
   }
-  restore(positions, new Set([...autoloops.flatMap((l) => l.main.positions?.map((p) => p.position) ?? []), ...staticLooks.flatMap((l) => l.fixtures.flatMap((f) => (f.position ? [f.position] : [])))]), [...theirs.venue.positions, ...mine.venue.positions, ...base.venue.positions], positionFits)
+  restore(positions, new Set([...autoloops.flatMap((l) => placesIn(l).map((p) => p.position)), ...staticLooks.flatMap((l) => l.fixtures.flatMap((f) => (f.position ? [f.position] : [])))]), [...theirs.venue.positions, ...mine.venue.positions, ...base.venue.positions], positionFits)
   restore(attributeCues, new Set(autoloops.flatMap((l) => l.main.cues?.map((c) => c.cue) ?? [])), [...theirs.venue.attributeCues, ...mine.venue.attributeCues, ...base.venue.attributeCues], cueFits)
 
   return { project: { venue: { ...theirs.venue, positions, attributeCues }, banks: mergeBanks(base, mine, theirs, autoloops, ids, was, copies, notes), autoloops, staticLooks, notes: { ...mine.notes, ...noteOf } }, conflicts, notes: [...new Set(notes)] }

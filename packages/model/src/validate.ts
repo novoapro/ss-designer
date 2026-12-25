@@ -52,6 +52,7 @@ export function validateProject(p: Project, baseline?: Baseline): Issue[] {
   for (const l of p.autoloops) {
     const file = `autoloops/${l.id}.json`
     l.main.positions?.forEach((q, i) => { if (!positions.has(q.position)) report('error', file, `main.positions[${i}].position`, `there is no position "${q.position}"`, p.venue.positions.map(label)) })
+    l.tracks.forEach((t, j) => t.positions?.points.forEach((q, i) => { if (!positions.has(q.position)) report('error', file, `tracks[${j}].positions.points[${i}].position`, `there is no position "${q.position}"`, p.venue.positions.map(label)) }))
     l.main.cues?.forEach((c, i) => { if (!cues.has(c.cue)) report('error', file, `main.cues[${i}].cue`, `there is no attribute cue "${c.cue}"`, p.venue.attributeCues.map(label)) })
   }
   for (const l of p.staticLooks) l.fixtures.forEach((t, i) => { if (t.position && !positions.has(t.position)) report('error', `static-looks/${l.id}.json`, `fixtures[${i}].position`, `there is no position "${t.position}"`, p.venue.positions.map(label)) })
@@ -174,7 +175,7 @@ function validateLoop(l: Autoloop, p: Project, report: Report) {
   }
   for (const [f, from] of smoke) flagSmoke(f, Infinity, from)
   const moves = [...(m.movements ?? []), ...l.tracks.flatMap((t) => t.movements ?? [])]
-  if (moves.length && !m.positions?.length) warn('main.positions', 'movements draw around a position, but this loop never sets one')
+  if (moves.length && !m.positions?.length && !l.tracks.some((t) => t.positions?.points.length)) warn('main.positions', 'movements draw around a position, but this loop never sets one')
 
   const used = new Set<string>(), targets = targetsOf(p.venue)
   l.tracks.forEach((t, i) => {
@@ -186,7 +187,18 @@ function validateLoop(l: Autoloop, p: Project, report: Report) {
     if (t.colour?.length && !takesColour(f)) err(`${at}.colour`, `${label(f)} cannot change colour`)
     if (t.movements?.length && !f.capabilities.position) err(`${at}.movements`, `${label(f)} cannot move`)
     if (t.intensity && !f.capabilities.dimmer) err(`${at}.intensity`, `${label(f)} has no dimmer`)
-    blocks(`${at}.colour`, t.colour); blocks(`${at}.movements`, t.movements)
+    if (t.strobe?.length && !f.capabilities.strobe) err(`${at}.strobe`, `${label(f)} has no strobe`)
+    if (t.positions && !f.capabilities.position) err(`${at}.positions`, `${label(f)} cannot move`)
+    blocks(`${at}.colour`, t.colour); blocks(`${at}.strobe`, t.strobe); blocks(`${at}.movements`, t.movements)
+    t.strobe?.forEach((s, j) => { if (s.to - s.from > LONG_STROBE) warn(`${at}.strobe[${j}]`, `strobes for ${s.to - s.from} beats without a break`) })
+    if (t.strobe?.length) for (const x of f.members ?? [f]) if (p.notes.fixtures[x.id]?.noStrobe && x.capabilities.strobe) warn(`${at}.strobe`, `notes say ${label(x)} should not strobe`)
+    if (t.positions) {
+      const { active, points: own } = t.positions
+      blocks(`${at}.positions.active`, active); points(`${at}.positions.points`, own)
+      const lost = own.findIndex((q) => !active.some((r) => q.beat >= r.from && q.beat <= r.to))
+      if (lost >= 0) warn(`${at}.positions.points[${lost}]`, 'has no effect because it is outside every "active" range')
+      active.forEach((r, j) => { if (!own.some((q) => q.beat >= r.from && q.beat <= r.to)) warn(`${at}.positions.active[${j}]`, 'has no position in it, so it is not known where the head points there') })
+    }
     if (t.intensity) {
       blocks(`${at}.intensity.active`, t.intensity.active); points(`${at}.intensity.points`, t.intensity.points)
       const lost = t.intensity.points.findIndex((q) => !t.intensity!.active.some((r) => q.beat >= r.from && q.beat <= r.to))

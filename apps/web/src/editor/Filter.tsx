@@ -7,8 +7,8 @@ import { itemKey, label, startOf, TITLES, type Item, type Kind } from './model'
 
 /** The kinds that can be switched off. A light's own override ranges go with intensity, as they mean nothing without it. */
 export const KINDS = ['intensity', 'colour', 'strobe', 'positions', 'movements', 'cues'] as const satisfies readonly Kind[]
-/** An override range is part of a light's own intensity. */
-export const filterOf = (k: Kind): Kind => (k === 'active' ? 'intensity' : k)
+/** An override range is part of what it is for: a light's own intensity or positions. */
+export const filterOf = (k: Kind): Kind => (k === 'active' ? 'intensity' : k === 'placed' ? 'positions' : k)
 /** What the timeline leaves out: lights, whole kinds of events, and single things such as one cue, wherever it is used (see itemKey). */
 export interface Hidden { lights: ReadonlySet<string>; kinds: ReadonlySet<Kind>; things: ReadonlySet<string> }
 
@@ -48,7 +48,7 @@ export function Filter({ project, tree, items, chosen, hidden, onChange }: Props
   }
 
   const uses = new Map<string, Item[]>()
-  for (const i of [...items].sort((a, b) => startOf(a.ev) - startOf(b.ev))) if (filterOf(i.kind) !== 'intensity') { const key = itemKey(i), had = uses.get(key); if (had) had.push(i); else uses.set(key, [i]) }
+  for (const i of [...items].sort((a, b) => startOf(a.ev) - startOf(b.ev))) if (filterOf(i.kind) !== 'intensity' && i.kind !== 'placed') { const key = itemKey(i), had = uses.get(key); if (had) had.push(i); else uses.set(key, [i]) }
   /** A kind and the list of what the loop has of it are one choice: with nothing ticked the kind is off, and ticking something brings it back. */
   const kind = (k: (typeof KINDS)[number]) => {
     const away = kinds.has(k), title = TITLES[k], what = k === 'cues' ? 'attribute cues' : k === 'movements' ? 'movements' : k === 'strobe' ? 'strobes' : k === 'colour' ? 'colours' : 'positions'

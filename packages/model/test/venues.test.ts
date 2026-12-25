@@ -191,7 +191,7 @@ describe('projects opened with an earlier version', () => {
     expect([now.autoloops, now.staticLooks]).toEqual([was.autoloops, was.staticLooks])
     expect([now.venue, ws.validate(id).filter((i) => i.level === 'error')]).toEqual([was.venue, []])
     ws.begin(id, 'x'); ws.apply(id, { rename: { 'loop-001': 'A' } })
-    expect(JSON.parse(readFileSync(join(ws.path(id), 'project/venue.json'), 'utf8')).schema).toBe('venue/v3')
+    expect(JSON.parse(readFileSync(join(ws.path(id), 'project/venue.json'), 'utf8')).schema).toBe('venue/v4')
   })
   it('refuses one whose venues were mixed up, and says what to do', () => {
     const { ws, id } = setup()

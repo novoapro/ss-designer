@@ -1,11 +1,13 @@
 import { mixExtra, said, tidyExtra, type Extra } from '../../../../packages/model/src/extra.ts'
 import { colourAt, levelAt, mix } from '../../../../packages/model/src/playback.ts'
+import { takesColour, type Target } from '../../../../packages/model/src/rig.ts'
 import type { Autoloop, Fixture, Project } from '../api'
 
 export const LENGTHS = [8, 16, 32, 64, 128]
 export const SHAPES = ['circle', 'scan-horizontal', 'scan-vertical', 'oval-horizontal', 'oval-vertical', 'figure-8-horizontal', 'figure-8-vertical', 'square', 'triple-8-horizontal', 'triple-8-vertical'] as const
 export type Shape = (typeof SHAPES)[number]
-export type Kind = 'intensity' | 'active' | 'colour' | 'strobe' | 'positions' | 'movements' | 'cues'
+/** `active` and `placed` are the ranges in which a light follows its own intensity and its own positions. */
+export type Kind = 'intensity' | 'active' | 'placed' | 'colour' | 'strobe' | 'positions' | 'movements' | 'cues'
 
 /** One event on the timeline. Which fields are used depends on the kind; the server validates on save. */
 export interface Ev {
@@ -15,10 +17,10 @@ export interface Ev {
 /** `id` stays the same while an event is dragged past others, unlike its place in the list. */
 export interface Item { id: number; owner: string; kind: Kind; ev: Ev }
 
-export const isBlock = (k: Kind) => k === 'active' || k === 'colour' || k === 'strobe' || k === 'movements'
+export const isBlock = (k: Kind) => k === 'active' || k === 'placed' || k === 'colour' || k === 'strobe' || k === 'movements'
 export const startOf = (e: Ev) => e.beat ?? e.from ?? 0
 export const endOf = (e: Ev) => e.to ?? e.beat ?? 0
-export const TITLES: Record<Kind, string> = { intensity: 'Intensity', active: 'Override', colour: 'Colour', strobe: 'Strobe', positions: 'Positions', movements: 'Movement', cues: 'Attribute cues' }
+export const TITLES: Record<Kind, string> = { intensity: 'Intensity', active: 'Override', placed: 'Position override', colour: 'Colour', strobe: 'Strobe', positions: 'Positions', movements: 'Movement', cues: 'Attribute cues' }
 
 let nextId = 1
 export const newItem = (owner: string, kind: Kind, ev: Ev): Item => ({ id: nextId++, owner, kind, ev })
@@ -55,6 +57,7 @@ export function toItems(loop: Autoloop): Item[] {
   for (const k of ['intensity', 'colour', 'strobe', 'positions', 'movements', 'cues'] as const) add('main', k, loop.main[k] as Ev[] | undefined)
   for (const t of loop.tracks) {
     add(t.fixture, 'active', t.intensity?.active); add(t.fixture, 'intensity', t.intensity?.points)
+    add(t.fixture, 'placed', t.positions?.active); add(t.fixture, 'positions', t.positions?.points); add(t.fixture, 'strobe', t.strobe)
     add(t.fixture, 'colour', t.colour); add(t.fixture, 'movements', t.movements as Ev[] | undefined)
   }
   return out
@@ -70,8 +73,8 @@ export function toLoop(base: Autoloop, items: Item[]): Autoloop {
   for (const k of ['intensity', 'colour', 'strobe', 'positions', 'movements', 'cues'] as const) { const l = list('main', k); if (l.length) main[k] = l }
   const owners = [...new Set(items.map((i) => i.owner))].filter((o) => o !== 'main')
   const tracks = owners.map((fixture) => {
-    const active = list(fixture, 'active'), points = list(fixture, 'intensity'), colour = list(fixture, 'colour'), movements = list(fixture, 'movements')
-    return { fixture, ...(active.length || points.length ? { intensity: { active, points } } : {}), ...(colour.length ? { colour } : {}), ...(movements.length ? { movements } : {}) }
+    const active = list(fixture, 'active'), points = list(fixture, 'intensity'), colour = list(fixture, 'colour'), movements = list(fixture, 'movements'), strobe = list(fixture, 'strobe'), placed = list(fixture, 'placed'), places = list(fixture, 'positions')
+    return { fixture, ...(active.length || points.length ? { intensity: { active, points } } : {}), ...(colour.length ? { colour } : {}), ...(strobe.length ? { strobe } : {}), ...(placed.length || places.length ? { positions: { active: placed, points: places } } : {}), ...(movements.length ? { movements } : {}) }
   })
   return { ...base, main, tracks } as Autoloop
 }
@@ -114,7 +117,7 @@ export function resizeItem(items: Item[], id: number, length: number, edge: 'fro
 }
 
 const DEFAULTS: Record<Kind, Ev> = {
-  intensity: { percent: 100 }, active: {}, colour: { start: '#FFFFFF', end: '#FFFFFF' }, strobe: { start: 50, end: 50 }, positions: {}, cues: {},
+  intensity: { percent: 100 }, active: {}, placed: {}, colour: { start: '#FFFFFF', end: '#FFFFFF' }, strobe: { start: 50, end: 50 }, positions: {}, cues: {},
   movements: { shape: 'circle', speed: { start: 50, end: 50 }, size: { start: 50, end: 50 } },
 }
 
@@ -126,6 +129,9 @@ export function addItem(items: Item[], length: number, owner: string, kind: Kind
     const out = [...items, item]
     // A fixture's own intensity only counts inside an override range, so give the first point one.
     if (kind === 'intensity' && owner !== 'main' && !items.some((i) => i.owner === owner && i.kind === 'active')) out.push(newItem(owner, 'active', { from: 0, to: length }))
+    // The same goes for its own positions. Before the first of them it follows the main track, so the range starts there.
+    const ranges = laneItems(items, owner, 'placed')
+    if (kind === 'positions' && owner !== 'main' && at < length && !ranges.some((r) => r.ev.from! <= at && r.ev.to! > at)) out.push(newItem(owner, 'placed', { from: at, to: ranges.find((r) => r.ev.from! > at)?.ev.from ?? length }))
     return { items: out, item }
   }
   const lane = laneItems(items, owner, kind)
@@ -173,6 +179,22 @@ export function replaceIn(items: Item[], length: number, owner: string, kind: Ki
   }
   return { items: out, made }
 }
+/** Beats of one track that were selected where nothing is. `kinds` are the lanes that were dragged over; what is put there can be of any kind the track takes. */
+export interface Span { owner: string; kinds: Kind[]; from: number; to: number }
+/** The lanes of a track; without a target, those of the main track. */
+export const kindsOf = (t?: Pick<Target, 'capabilities' | 'colourExtras'>): Kind[] => (!t ? ['intensity', 'colour', 'strobe', 'positions', 'movements', 'cues'] : [
+  ...(t.capabilities.dimmer ? ['active', 'intensity'] as const : []), ...(takesColour(t) ? ['colour'] as const : []), ...(t.capabilities.strobe ? ['strobe'] as const : []), ...(t.capabilities.position ? ['placed', 'positions', 'movements'] as const : [])])
+/** Puts one thing in selected beats: a block fills them, a level holds through them, and a position or cue goes to their start. Undefined when something of that kind is there already. */
+export function fillSpan(items: Item[], length: number, { owner, from, to }: Span, kind: Kind, ev: Ev = {}): { items: Item[]; made: Set<number> } | undefined {
+  const lane = laneItems(items, owner, kind), full = { ...DEFAULTS[kind], ...ev }
+  if (isBlock(kind)) return lane.some((i) => i.ev.from! < to && i.ev.to! > from) ? undefined : replaceIn(items, length, owner, kind, from, to, [{ ...full, from, to }])
+  if (kind === 'intensity') return lane.some((i) => i.ev.beat! > from && i.ev.beat! < to) ? undefined : replaceIn(items, length, owner, kind, from, to, [{ ...full, beat: from }, { ...full, beat: to }])
+  if (lane.some((i) => i.ev.beat === from)) return undefined
+  const item = newItem(owner, kind, { ...full, beat: from }), out = [...items, item], ranges = laneItems(items, owner, 'placed')
+  // A light's own position holds for the selected beats, and then the light follows the main track again.
+  if (kind === 'positions' && owner !== 'main' && !ranges.some((r) => r.ev.from! <= from && r.ev.to! > from)) out.push(newItem(owner, 'placed', { from, to: Math.min(to, ranges.find((r) => r.ev.from! > from)?.ev.from ?? to) }))
+  return { items: out, made: new Set([item.id]) }
+}
 /** Everything that happens before `beat`; ramps and fades that cross it end on the value they had there. */
 function upTo(items: Item[], beat: number): Item[] {
   const out = items.flatMap((i) => (isBlock(i.kind) ? (i.ev.from! >= beat ? [] : [i.ev.to! > beat ? { ...i, ev: part(i.ev, -Infinity, beat) } : i]) : i.ev.beat! < beat || (i.kind === 'intensity' && i.ev.beat === beat) ? [i] : []))
@@ -213,6 +235,7 @@ export function label(project: Project, i: Pick<Item, 'kind' | 'ev'>): string {
     case 'strobe': return e.start === e.end ? `${e.start}%` : `${e.start} to ${e.end}%`
     case 'intensity': return `${e.percent}%`
     case 'active': return 'Own intensity'
+    case 'placed': return 'Own positions'
     case 'colour': { const [a, b] = ends(e); return a === b ? a! : `${a} to ${b}` }
   }
 }

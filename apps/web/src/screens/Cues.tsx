@@ -1,3 +1,4 @@
+import { placesIn } from '../../../../packages/model/src/playback.ts'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointer, type ReactNode } from 'react'
 import type { Fixture, Project } from '../api'
 import { directionText, headSetup, motorSigns } from '../../../../packages/model/src/direction.ts'
@@ -14,7 +15,7 @@ const BEAM = '#F2D59B'
 type Kind = 'positions' | 'attributeCues'
 
 const usesOf = (p: Project, id: string) => [
-  ...p.autoloops.filter((l) => l.main.positions?.some((q) => q.position === id) || l.main.cues?.some((q) => q.cue === id)).map((l) => ({ ...l, tab: 'autoloops' })),
+  ...p.autoloops.filter((l) => placesIn(l).some((q) => q.position === id) || l.main.cues?.some((q) => q.cue === id)).map((l) => ({ ...l, tab: 'autoloops' })),
   ...p.staticLooks.filter((l) => l.fixtures.some((f) => f.position === id)).map((l) => ({ ...l, tab: 'looks' })),
 ]
 /** The part of a position or cue that is about the lights of the venue on the screen. */

@@ -47,8 +47,17 @@ function measure(file) {
   const lines = []
   for (let b = 1; b < bars; b++) if (tops.some((t) => Math.abs(t[b] - t[b - 1]) > 15)) lines.push(b + 1)
   // A head must not draw a shape while it travels to a new position; travelling takes about a beat.
-  const shapes = [loop.main, ...tracks.values()].flatMap((t) => t?.movements ?? []), stops = [...(loop.main?.positions ?? [])].sort((a, b) => a.beat - b.beat)
-  const clash = stops.filter((p, i) => stops[i - 1]?.position !== p.position && shapes.some((m) => m.from < p.beat + 1 && m.to > p.beat)).map((p) => p.beat)
+  // Where a head has positions of its own, those count and not the main ones; a light not named here is checked by its own track.
+  const sorted = (l) => [...(l ?? [])].sort((a, b) => a.beat - b.beat), mainStops = sorted(loop.main?.positions), last = (l, beat) => l.filter((p) => p.beat <= beat).at(-1)?.position
+  const clashOf = (keys) => {
+    const chain = keys.map((k) => tracks.get(k)).filter(Boolean), own = chain.flatMap((t) => (t.positions ? [{ active: t.positions.active, points: sorted(t.positions.points) }] : []))
+    const at = (beat) => { for (const t of own) if (t.active.some((r) => r.from <= beat && beat < r.to)) { const p = last(t.points, beat); if (p) return p } return last(mainStops, beat) }
+    const beats = [...new Set([...mainStops.map((p) => p.beat), ...own.flatMap((t) => [...t.points.map((p) => p.beat), ...t.active.flatMap((r) => [r.from, r.to])])])].filter((b) => b < loop.lengthBeats).sort((a, b) => a - b)
+    const shapes = [loop.main, ...chain].flatMap((t) => t?.movements ?? [])
+    return beats.filter((b, i) => at(b) !== (i ? at(beats[i - 1]) : undefined) && shapes.some((m) => m.from < b + 1 && m.to > b))
+  }
+  const named = groups.flatMap((g) => g.ids.map((id) => [id, ...g.parents])), covered = new Set(named.flat())
+  const clash = [...new Set([...named, ...[...tracks.keys()].filter((k) => !covered.has(k)).map((k) => [k])].flatMap(clashOf))].sort((a, b) => a - b)
   return { loop, clash, bars, tops, dark: dark.filter(Boolean).length * STEP, differ, flashes, lines }
 }
 

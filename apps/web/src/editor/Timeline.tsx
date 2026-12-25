@@ -1,11 +1,11 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent as RPointer } from 'react'
 import type { Fixture, Project } from '../api'
 import { PARTS } from '../../../../packages/model/src/extra.ts'
-import { groupsOf, takesColour, type Branch } from '../../../../packages/model/src/rig.ts'
+import { groupsOf, type Branch } from '../../../../packages/model/src/rig.ts'
 import { flashesOf, flashesPerDash, flashRate } from '../../../../packages/model/src/strobe.ts'
 import { dmxRange, fixtureLabel, Icon } from '../ui'
-import { barBeat, isMark, endOf, isBlock, label, laneItems, moveItems, resizeItem, startOf, TITLES, type Ev, type Item, type Kind, type Mark } from './model'
-import { KINDS } from './Filter'
+import { barBeat, isMark, endOf, isBlock, kindsOf, label, laneItems, moveItems, resizeItem, startOf, TITLES, type Ev, type Item, type Kind, type Mark, type Span } from './model'
+import { filterOf, KINDS } from './Filter'
 import { codeOf, fade, tone, toneKey } from '../marks'
 import { useBeat, useBpm, type Playhead } from './playhead'
 
@@ -16,7 +16,9 @@ export const DRAG_TYPE = 'application/x-ssd-event'
 export interface Dropped { kind: Kind; ev: Ev }
 interface Props {
   project: Project; items: Item[]; /** What to point out; the rest steps back. */ lit: Mark | undefined; /** Kinds of events that are not shown. */ away: ReadonlySet<Kind>; tree: Branch[]; /** The tracks on the screen; the others keep what they have. */ owners: ReadonlySet<string>; /** Whether an event is on the screen: not when only hidden lights would do something. */ isShown: (item: Item) => boolean; /** Which tracks were opened or closed by hand. */ toggled: Record<string, boolean>; length: number; selected: Set<number>; snap: number; zoom: number; playhead: Playhead; scroll: { left: number; top: number }
-  onSelect: (ids: Set<number>) => void
+  /** Selected beats of one track with nothing in them. */
+  span: Span | undefined
+  onSelect: (ids: Set<number>, span?: Span) => void
   /** One event was clicked, not dragged, or opened with Enter. */
   onOpen: (item: Item) => void
   onCommit: (items: Item[]) => void
@@ -29,7 +31,7 @@ interface Group { id: string; title: string; note: string; kinds: Kind[]; parent
 const EDGE = 7
 const NEAR = 6
 
-export function Timeline({ project, lit: asked, away: noKinds, tree, owners, isShown, toggled: kept, items, length, selected, snap, zoom, playhead, scroll, onSelect, onOpen, onCommit, onAdd, onZoom }: Props) {
+export function Timeline({ project, lit: asked, away: noKinds, tree, owners, isShown, toggled: kept, items, length, selected, span, snap, zoom, playhead, scroll, onSelect, onOpen, onCommit, onAdd, onZoom }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(900), bpm = useBpm(playhead)
   const [live, setLive] = useState<Item[]>()
@@ -40,8 +42,8 @@ export function Timeline({ project, lit: asked, away: noKinds, tree, owners, isS
   const ppb = Math.max(0.5, (width - HEAD - 24) / length) * zoom, maxZoom = Math.max(16, length / 4)
 
   const groups = useMemo<Group[]>(() => {
-    const group = ({ target: f, inside }: Branch): Group => ({ id: f.id, title: f.members ? f.name : fixtureLabel(f as Fixture, project.notes), note: f.members ? `group of ${f.members.length}` : `DMX ${dmxRange(f as Fixture)}`, parents: groupsOf(project.venue, f.id).map((g) => g.id), inside: inside.map(group), kinds: [...(f.capabilities.dimmer ? ['active', 'intensity'] as const : []), ...(takesColour(f) ? ['colour'] as const : []), ...(f.capabilities.position ? ['movements'] as const : [])] })
-    return [{ id: 'main', inside: [], title: 'Main track', note: 'all fixtures', kinds: ['intensity', 'colour', 'strobe', 'positions', 'movements', 'cues'] }, ...tree.map(group)]
+    const group = ({ target: f, inside }: Branch): Group => ({ id: f.id, title: f.members ? f.name : fixtureLabel(f as Fixture, project.notes), note: f.members ? `group of ${f.members.length}` : `DMX ${dmxRange(f as Fixture)}`, parents: groupsOf(project.venue, f.id).map((g) => g.id), inside: inside.map(group), kinds: kindsOf(f) })
+    return [{ id: 'main', inside: [], title: 'Main track', note: 'all fixtures', kinds: kindsOf() }, ...tree.map(group)]
   }, [project, tree])
 
   useLayoutEffect(() => {
@@ -145,10 +147,17 @@ export function Timeline({ project, lit: asked, away: noKinds, tree, owners, isS
     }, (up) => { setLive(undefined); setGuide(undefined); if (up && moved && result) onCommit(result); if (up && !moved && ids.size === 1) onOpen(item) })
   }
 
-  /** Empty space: click places the playhead, dragging selects everything in the box. */
+  /** The beats a box covers on the track it was started on: every step of the grid it touches, give or take a few pixels. */
+  const spanOf = (box: DOMRect, owner: string, free: boolean): Span | undefined => {
+    const kinds = [...scroller.current!.querySelectorAll<HTMLElement>('[data-lane]')].filter((n) => { const b = n.getBoundingClientRect(); return n.dataset.lane!.startsWith(`${owner}:`) && b.top < box.bottom && b.bottom > box.top }).map((n) => n.dataset.lane!.slice(owner.length + 1) as Kind)
+    const a = beatAt(box.left), b = beatAt(box.right), step = free ? 0 : snap, near = Math.min(NEAR / ppb, step / 4)
+    const from = Math.max(0, step ? Math.floor((a + near) / step) * step : a), to = Math.min(length, step ? Math.ceil((b - near) / step) * step : b)
+    return kinds.length && box.width >= NEAR && to - from >= 0.05 ? { owner, kinds, from, to } : undefined
+  }
+  /** Empty space: click places the playhead, dragging selects everything in the box or, with nothing in it, the beats themselves. */
   const press = (e: RPointer) => {
     if (e.button !== 0) return
-    const el = scroller.current!, r = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, keep = e.shiftKey ? selected : new Set<number>()
+    const el = scroller.current!, r = el.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, owner = (e.currentTarget as HTMLElement).dataset.lane!.split(':')[0]!, keep = e.shiftKey ? selected : new Set<number>()
     let box: DOMRect | undefined
     track((m) => {
       if (!box && Math.hypot(m.clientX - x0, m.clientY - y0) < 4) return
@@ -160,7 +169,7 @@ export function Timeline({ project, lit: asked, away: noKinds, tree, owners, isS
       if (!box) { onSelect(keep); playhead.seek(snapTo(beatAt(x0), new Set(), e.altKey).beat); return }
       const hit = new Set(keep)
       for (const n of el.querySelectorAll<HTMLElement>('[data-item]')) { const b = n.getBoundingClientRect(); if (b.left < box.right && b.right > box.left && b.top < box.bottom && b.bottom > box.top) hit.add(Number(n.dataset.item)) }
-      onSelect(hit)
+      onSelect(hit, hit.size ? undefined : spanOf(box, owner, up.altKey))
     })
   }
   const scrub = (e: RPointer) => {
@@ -185,13 +194,13 @@ export function Timeline({ project, lit: asked, away: noKinds, tree, owners, isS
   const away = project.venue.fixtures.filter((f) => !owners.has(f.id))
   /** One track and, for a group, the tracks of what is in it. A group starts open, so its lights are there to be given something of their own. */
   const section = (g: Group, depth: number) => {
-    const kinds = g.kinds.filter((k) => !noKinds.has(k === 'active' ? 'intensity' : k))
+    const kinds = g.kinds.filter((k) => !noKinds.has(filterOf(k)))
     if (!owners.has(g.id) || !(kinds.length || g.inside.length)) return null
     const mine = has.has(g.id), open = toggled[g.id] ?? (g.id === 'main' || g.inside.length > 0 || mine), above = titleOf(g.parents?.find((id) => has.has(id)) ?? (mine ? g.parents?.[0] : undefined))
     return (
       <section key={g.id} aria-label={g.title} style={{ '--deep': depth } as React.CSSProperties}>
         <div className="group"><button className="plain" aria-expanded={open} onClick={() => { const next = { ...toggled, [g.id]: !open }; Object.assign(kept, next); setToggled(next) }}><span className={`chevron ${open ? 'open' : ''}`}><Icon name="chevron" /></span><b title={g.title}>{g.title}</b><small>{g.note}</small></button>{g.parents && <span className="follows">{mine ? 'Overrides' : 'Follows'} {above}</span>}</div>
-        {open && kinds.map((k) => <Lane key={k} lit={lit} project={project} owner={g.id} title={g.title} kind={k} items={laneItems(shown, g.id, k)} selected={selected} ppb={ppb} bpm={k === 'strobe' ? bpm : 0} length={length} on={handlers} ranges={k === 'intensity' && g.parents ? laneItems(shown, g.id, 'active').map((i) => `${i.ev.from}-${i.ev.to}`).join() : undefined} />)}
+        {open && kinds.map((k) => <Lane key={k} lit={lit} project={project} owner={g.id} title={g.title} kind={k} span={span?.owner === g.id && span.kinds.includes(k) ? span : undefined} items={laneItems(shown, g.id, k)} selected={selected} ppb={ppb} bpm={k === 'strobe' ? bpm : 0} length={length} on={handlers} ranges={(k === 'intensity' || k === 'positions') && g.parents ? laneItems(shown, g.id, k === 'intensity' ? 'active' : 'placed').map((i) => `${i.ev.from}-${i.ev.to}`).join() : undefined} />)}
         {open && g.inside.map((x) => section(x, depth + 1))}
       </section>
     )
@@ -203,6 +212,7 @@ export function Timeline({ project, lit: asked, away: noKinds, tree, owners, isS
       <div className="canvas" style={{ width: HEAD + length * ppb + 24 }}>
         <div className="ruler"><div className="corner">Bar</div><div className="marks" onPointerDown={scrub} aria-label="Ruler: drag to move the playhead">
           {Array.from({ length: length / 4 }, (_, i) => i % step === 0 && <i key={i} style={{ left: i * 4 * ppb }}>{i + 1}</i>)}
+          {span && <span className="span" style={{ left: span.from * ppb, width: (span.to - span.from) * ppb }} />}
         </div></div>
         {groups.map((g) => section(g, 0))}
         {KINDS.every((k) => noKinds.has(k)) && <p className="away">Everything is hidden. Choose above what to show.</p>}
@@ -218,7 +228,7 @@ export function Timeline({ project, lit: asked, away: noKinds, tree, owners, isS
 const Needle = ({ playhead, ppb }: { playhead: Playhead; ppb: number }) => <div className="needle" style={{ transform: `translateX(${HEAD + useBeat(playhead) * ppb}px)` }} />
 
 interface Handlers { grab: (e: RPointer, i: Item) => void; press: (e: RPointer) => void; add: (owner: string, kind: Kind, x: number, ev?: Ev) => void; focus: (i: Item) => void }
-interface LaneProps { project: Project; lit: Mark | undefined; owner: string; title: string; kind: Kind; items: Item[]; selected: Set<number>; ppb: number; /** Only for strobes, the one thing here that runs in seconds. */ bpm: number; length: number; on: Handlers; ranges: string | undefined }
+interface LaneProps { span: Span | undefined; project: Project; lit: Mark | undefined; owner: string; title: string; kind: Kind; items: Item[]; selected: Set<number>; ppb: number; /** Only for strobes, the one thing here that runs in seconds. */ bpm: number; length: number; on: Handlers; ranges: string | undefined }
 
 /** The size of a position or cue, the same at every zoom so its code can always be read, and the height of a row of them. */
 const FLAG = 32, ROW = 28
@@ -245,7 +255,7 @@ function flashText(e: Ev, ppb: number, bpm: number) {
   return `\nAbout ${a === b ? a : `${a} to ${b}`} flashes a second. Every light has its own speed, so take it as a guide${n > 1 ? `\nOne dash is ${n} flashes here. Zoom in to see each` : ''}`
 }
 
-const Lane = memo(function Lane({ project, lit, owner, title, kind, items, selected, ppb, bpm, length, on, ranges }: LaneProps) {
+const Lane = memo(function Lane({ span, project, lit, owner, title, kind, items, selected, ppb, bpm, length, on, ranges }: LaneProps) {
   const [over, setOver] = useState(false)
   const accepts = (e: DragEvent) => e.dataTransfer.types.includes(`${DRAG_TYPE}-${kind}`)
   const drop = (e: DragEvent) => {
@@ -256,6 +266,8 @@ const Lane = memo(function Lane({ project, lit, owner, title, kind, items, selec
   }
   const activate = (e: KeyboardEvent, i: Item) => { if (e.key === 'Enter') { e.preventDefault(); on.focus(i) } }
   const flag = kind === 'positions' || kind === 'cues', placed = flag ? placeFlags(items, ppb, length) : undefined
+  /** Outside its ranges a light's own position does nothing. */
+  const idle = (e: Ev) => kind === 'positions' && ranges !== undefined && !ranges.split(',').filter(Boolean).some((r) => { const [a, b] = r.split('-').map(Number); return e.beat! >= a! && e.beat! <= b! })
   const line = kind === 'intensity' && items.length > 0 ? [...(items[0]!.ev.beat! > 0 ? [`0,${y(items[0]!.ev.percent!)}`] : []), ...items.map((i) => `${i.ev.beat! * ppb},${y(i.ev.percent!)}`), `${length * ppb},${y(items.at(-1)!.ev.percent!)}`].join(' ') : ''
   return (
     <div className="lane">
@@ -263,14 +275,15 @@ const Lane = memo(function Lane({ project, lit, owner, title, kind, items, selec
       <div className={`lane-body ${kind} ${lit ? 'searched' : ''} ${over ? 'over' : ''}`} data-lane={`${owner}:${kind}`} style={placed && placed.rows > 1 ? { height: 4 + placed.rows * ROW } : undefined} title={items.length ? undefined : 'Double-click to add'} onPointerDown={on.press}
         onDoubleClick={(e) => { if (e.target === e.currentTarget) on.add(owner, kind, e.clientX) }}
         onDragOver={(e) => { if (accepts(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true) } }} onDragLeave={() => setOver(false)} onDrop={drop}>
+        {span && <div className="span" style={{ left: span.from * ppb, width: (span.to - span.from) * ppb }} />}
         {line && <svg aria-hidden>{ranges === undefined ? <polyline points={line} /> : <>
           <clipPath id={`own-${owner}`}>{ranges.split(',').filter(Boolean).map((r) => { const [a, b] = r.split('-').map(Number); return <rect key={r} x={a! * ppb} y={0} width={(b! - a!) * ppb} height={60} /> })}</clipPath>
           <polyline className="unused" points={line} /><polyline points={line} clipPath={`url(#own-${owner})`} /></>}</svg>}
         {items.map((i, n) => {
           const e = i.ev, text = label(project, i), block = isBlock(kind), code = flag ? codeOf(project, i) : undefined
           return (
-            <button key={i.id} data-item={i.id} className={`${block ? 'block' : kind === 'intensity' ? 'dot' : 'flag'} ${selected.has(i.id) ? 'selected' : ''} ${lit && isMark(i, lit) ? 'lit' : ''}`}
-              aria-label={`${title}, ${TITLES[kind]} at bar ${barBeat(startOf(e))}: ${text}${code ? ` (${code})` : ''}`} aria-pressed={selected.has(i.id)} title={`${code ? `${code} ` : ''}${text}\nBar ${barBeat(startOf(e))}${block ? ` to ${barBeat(e.to!)}` : ''}${kind === 'strobe' ? flashText(e, ppb, bpm) : ''}`}
+            <button key={i.id} data-item={i.id} className={`${block ? 'block' : kind === 'intensity' ? 'dot' : 'flag'} ${selected.has(i.id) ? 'selected' : ''} ${lit && isMark(i, lit) ? 'lit' : ''} ${idle(e) ? 'idle' : ''}`}
+              aria-label={`${title}, ${TITLES[kind]} at bar ${barBeat(startOf(e))}: ${text}${code ? ` (${code})` : ''}`} aria-pressed={selected.has(i.id)} title={`${code ? `${code} ` : ''}${text}\nBar ${barBeat(startOf(e))}${block ? ` to ${barBeat(e.to!)}` : ''}${kind === 'strobe' ? flashText(e, ppb, bpm) : ''}${idle(e) ? '\nOutside every position override, so it does nothing' : ''}`}
               onPointerDown={(p) => on.grab(p, i)} onKeyDown={(k) => activate(k, i)}
               style={flag ? { ...tone(project, kind, toneKey(i)), left: placed!.at[n]!.left, top: 3 + placed!.at[n]!.row * ROW } : { ...(kind === 'movements' ? tone(project, kind, toneKey(i)) : {}), left: startOf(e) * ppb, ...(block ? { width: Math.max(2, (e.to! - e.from!) * ppb - 1) } : {}), ...(kind === 'intensity' ? { top: y(e.percent!) } : {}), ...(kind === 'colour' ? { background: fade(e) } : {}) }}>
               {kind === 'strobe' && <Flashes ev={e} ppb={ppb} bpm={bpm} />}
@@ -282,7 +295,7 @@ const Lane = memo(function Lane({ project, lit, owner, title, kind, items, selec
       </div>
     </div>
   )
-}, (a, b) => a.ppb === b.ppb && a.bpm === b.bpm && a.length === b.length && a.ranges === b.ranges && a.lit === b.lit && a.selected === b.selected && a.project === b.project && a.title === b.title && a.items.length === b.items.length && a.items.every((x, i) => x === b.items[i]))
+}, (a, b) => a.span === b.span && a.ppb === b.ppb && a.bpm === b.bpm && a.length === b.length && a.ranges === b.ranges && a.lit === b.lit && a.selected === b.selected && a.project === b.project && a.title === b.title && a.items.length === b.items.length && a.items.every((x, i) => x === b.items[i]))
 
 /** Percent to pixels in the 60px intensity lane, leaving room for the dots at both ends. */
 const y = (percent: number) => 6 + (1 - percent / 100) * 48
