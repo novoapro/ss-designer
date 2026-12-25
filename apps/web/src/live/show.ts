@@ -2,9 +2,14 @@ import { DARK, loopSignal, withLook, type Signal } from '../../../../packages/mo
 import type { Autoloop, Fixture, Project, StaticLook } from '../api'
 import type { Source } from './RoomView'
 
+/** A plain, warm beam: enough to see where a head points. */
+export const BEAM = '#F2D59B'
+
 /** What plays in the 3D view: one autoloop, and any static looks over it, as in SoundSwitch. Kept outside React, like the playhead of the editor. */
 export class LiveShow implements Source {
   bpm = 124; playing = false; loop: Autoloop | undefined; next: Autoloop | undefined; looks: string[] = []
+  /** The position the moving heads show, whatever else plays. */
+  position: string | undefined
   /** At the end of a loop: play it again, or go to the next one in its bank. */
   onward = false
   /** Waits for the end of the bar before another loop starts. */
@@ -18,19 +23,22 @@ export class LiveShow implements Source {
   use(project: Project) {
     this.project = project
     const again = (l: Autoloop | undefined) => l && project.autoloops.find((x) => x.id === l.id)
-    this.loop = again(this.loop); this.next = again(this.next); this.looks = this.looks.filter((id) => project.staticLooks.some((l) => l.id === id)); this.tell()
+    this.loop = again(this.loop); this.next = again(this.next); this.looks = this.looks.filter((id) => project.staticLooks.some((l) => l.id === id)); if (!project.venue.positions.some((x) => x.id === this.position)) this.position = undefined
+    this.wake(); this.tell()
   }
   at = () => this.seconds
   beat = () => this.place
   running = () => this.frame !== 0
   signal = (f: Fixture): Signal => {
+    const aim = this.position && f.capabilities.position ? this.project.venue.positions.find((x) => x.id === this.position)?.aim.find((a) => a.fixture === f.id) : undefined
+    if (aim) return { ...DARK, colour: BEAM, level: 100, aim, position: this.position }
     let s = this.loop ? loopSignal(this.project, this.loop, f, this.place) : DARK
     for (const id of this.looks) s = withLook(this.project, s, this.look(id)?.fixtures.find((x) => x.fixture === f.id))
     return s
   }
   private look(id: string): StaticLook | undefined { return this.project.staticLooks.find((l) => l.id === id) }
   private wake() {
-    const need = this.playing || this.looks.length > 0 // a look can hold a turning prism
+    const need = this.playing || this.looks.length > 0 || !!this.position // a look can hold a turning prism, and heads take time to get to a position
     if (need && !this.frame) { this.last = performance.now(); this.frame = requestAnimationFrame(this.step) } else if (!need && this.frame) { cancelAnimationFrame(this.frame); this.frame = 0 }
   }
   private step = (now: number) => {
@@ -53,6 +61,8 @@ export class LiveShow implements Source {
   toggle() { if (!this.loop) return; this.playing = !this.playing; if (!this.playing && this.next) this.start(this.next, 0); this.wake(); this.tell() }
   /** The last one switched on wins where two set the same thing. */
   hold(id: string, on: boolean) { this.looks = [...this.looks.filter((x) => x !== id), ...(on ? [id] : [])]; this.wake(); this.tell() }
+  /** Turns the moving heads to a position, or back to what plays. */
+  point(id: string | undefined) { this.position = id; this.wake(); this.tell() }
   set(part: Partial<Pick<LiveShow, 'bpm' | 'onward' | 'onBar'>>) { Object.assign(this, part); this.tell() }
   seek(beat: number) { if (this.loop) this.place = Math.min(this.loop.lengthBeats - 0.001, Math.max(0, beat)); this.tell() }
   tap() {
@@ -60,5 +70,5 @@ export class LiveShow implements Source {
     if (this.taps.length > 2) this.bpm = Math.min(220, Math.max(40, Math.round((60000 * (this.taps.length - 1)) / (now - this.taps[0]!))))
     this.tell()
   }
-  stop() { this.playing = false; this.looks = []; this.wake() }
+  stop() { this.playing = false; this.looks = []; this.position = undefined; this.wake() }
 }

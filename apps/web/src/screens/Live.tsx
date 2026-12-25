@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent } from 'react'
 import { carries, evenTurn, holderOf, nearHolder, newObject, OBJECT_COLOURS, OBJECTS, placesOf, putLight, roomOf, spotsOf, stackLight, type ObjectKind, type Room, type RoomObject, type Shift } from '../../../../packages/model/src/room.ts'
-import { headSetup } from '../../../../packages/model/src/direction.ts'
+import { headSetup, poseOf } from '../../../../packages/model/src/direction.ts'
 import { contextOf, roomContext } from '../../../../packages/model/src/context.ts'
-import { roomText } from '../../../../packages/model/src/room-text.ts'
+import { landing, roomText } from '../../../../packages/model/src/room-text.ts'
 import { AiContextField } from '../ai-context'
 import type { AiContext, Project } from '../api'
+import { KindMark, tone as toneStyle } from '../marks'
 import { barBeat } from '../editor/model'
 import RoomView, { OPTIONS, VIEWS, type Moved } from '../live/RoomView'
 import type { Options, Picked, ViewName } from '../live/engine'
@@ -19,13 +20,13 @@ const remembered = (): Partial<Options> => { try { const { haze, daylight, crowd
 const opposite = (m: 'hanging' | 'standing') => (m === 'standing' ? 'hanging' as const : 'standing' as const), sideOf = (n: AiContext, id: string) => n.fixtures[id]?.mount ?? 'hanging'
 
 export function Live({ project, save, item }: ScreenProps & { item: string | undefined }) {
-  const [show] = useState(() => new LiveShow(project)), [view, setView] = useState<{ name: ViewName }>({ name: 'front' }), [options, setOptions] = useState<Options>(() => ({ ...OPTIONS, ...remembered(), flash: false })), [arranging, setArranging] = useState(false), [list, setList] = useState<'loops' | 'looks'>('loops')
+  const [show] = useState(() => new LiveShow(project)), [view, setView] = useState<{ name: ViewName }>({ name: 'front' }), [options, setOptions] = useState<Options>(() => ({ ...OPTIONS, ...remembered(), flash: false })), [arranging, setArranging] = useState(false), [list, setList] = useState<'loops' | 'looks' | 'positions'>(() => (project.venue.positions.some((p) => p.id === item) ? 'positions' : 'loops'))
   const [context, setContext] = useState<AiContext>(project.context), dirty = JSON.stringify(context) !== JSON.stringify(project.context), [chosen, setChosen] = useState<Picked>(), [step, setStep] = useState(0.05)
   useUnsaved(dirty); useSyncExternalStore(show.subscribe, show.stamp)
   const venue = project.venue, shown = useMemo(() => ({ ...project, context }), [project, context]), room = useMemo(() => roomOf(context, venue.id, venue.fixtures), [context, venue])
   useEffect(() => { show.use(shown) }, [show, shown])
   useEffect(() => () => show.stop(), [show])
-  useEffect(() => { const l = project.autoloops.find((x) => x.id === item); if (l) show.choose(l) }, [show, item])
+  useEffect(() => { const l = project.autoloops.find((x) => x.id === item); if (l) show.choose(l); else if (project.venue.positions.some((p) => p.id === item)) show.point(item) }, [show, item])
   useEffect(() => { localStorage.setItem(KEPT, JSON.stringify(options)) }, [options])
   const keys = useRef((_e: KeyboardEvent) => {})
   keys.current = (e) => {
@@ -81,21 +82,23 @@ export function Live({ project, save, item }: ScreenProps & { item: string | und
   const add = (kind: ObjectKind) => { let n = 1; while (room.objects.some((o) => o.id === `${kind}-${n}`)) n++; const o = newObject(kind, `${kind}-${n}`, 0, Math.min(3, room.depth / 2)); setRoom({ objects: [...room.objects, o] }); setChosen({ kind: 'object', id: o.id }) }
   const arrange = (on: boolean) => { setArranging(on); setChosen(undefined); if (on) setView({ name: 'side' }) }
 
+  const pointed = venue.positions.find((p) => p.id === show.position)
   const set = (part: Partial<Options>) => setOptions((o) => ({ ...o, ...part }))
   return (
     <main className="view live">
-      <header className="toolbar"><h1>{arranging ? 'Arrange the room' : 'Live show'}</h1><p className="muted">{arranging ? 'Drag things where they stand; Shift changes the height. Lights move with the truss or T-stand they are on' : 'Play loops and looks in your room, before the real lights do'}</p>{dirty && <span className="tag">Not saved</span>}<span className="grow" />
+      <header className="toolbar"><h1>{arranging ? 'Arrange the room' : 'Live show'}</h1><p className="muted">{arranging ? 'Drag things where they stand; Shift changes the height. Lights move with the truss or T-stand they are on' : 'Play loops, looks and positions in your room, before the real lights do'}</p>{dirty && <span className="tag">Not saved</span>}<span className="grow" />
         {arranging ? <><button onClick={() => { setContext(project.context); arrange(false) }}>{dirty ? 'Discard' : 'Close'}</button><button className="primary" disabled={!dirty} onClick={async () => { const done = await save({ context }, { keep: true }); if (done) setContext(done.project.context) }}>Save</button></> : <button onClick={() => arrange(true)}><Icon name="positions" />Arrange the room</button>}</header>
       <div className="with-side">
         <div className="live-stage">
           <RoomView project={shown} room={room} source={show} options={arranging ? { ...options, daylight: Math.max(0.55, options.daylight), haze: Math.min(0.25, options.haze) } : options} view={view.name} {...(arranging ? { edit: { chosen, choose: setChosen, placeOf, move } } : {})}>
             <div className="live-views segments" role="group" aria-label="Look from">{VIEWS.map(([v, name, hint]) => <button key={v} title={hint} aria-pressed={view.name === v} onClick={() => setView({ name: v })}>{name}</button>)}</div>
+            {pointed && <div className="live-position" role="status"><KindMark kind="positions" style={toneStyle(project, 'positions', pointed.id)} /><b>{pointed.name}</b><button className="icon-button" aria-label="Stop showing this position" onClick={() => show.point(undefined)}><Icon name="close" /></button></div>}
           </RoomView>
           <Transport show={show} />
         </div>
         <aside>{arranging ? <Arrange shown={shown} saved={project} {...{ venue, context, room, places, chosen, setChosen, setRoom, setObject, setPlace, setLight, putOn, setMount, stack, seats, drop, add, step, setStep, nudge, setShift }} /> : <section className="live-side">
-          <div className="segments two" role="group" aria-label="What to play">{([['loops', 'Autoloops'], ['looks', 'Static looks']] as const).map(([v, t]) => <button key={v} aria-pressed={list === v} onClick={() => setList(v)}>{t}{v === 'looks' && show.looks.length > 0 && <em> {show.looks.length} on</em>}</button>)}</div>
-          {list === 'loops' ? <Loops show={show} project={project} /> : <LooksOn show={show} project={project} />}
+          <div className="segments" role="group" aria-label="What to play">{([['loops', 'Autoloops'], ['looks', 'Static looks'], ['positions', 'Positions']] as const).map(([v, t]) => <button key={v} aria-pressed={list === v} onClick={() => setList(v)}>{t}{v === 'looks' && show.looks.length > 0 && <em> {show.looks.length} on</em>}</button>)}</div>
+          {list === 'loops' ? <Loops show={show} project={project} /> : list === 'looks' ? <LooksOn show={show} project={project} /> : <Positions show={show} project={shown} room={room} places={places} />}
           <details className="live-settings"><summary>Haze, room light and strobes</summary>
             <Dial label="Haze in the air" value={options.haze} set={(haze) => set({ haze })} /><Dial label="Light in the room" value={options.daylight} set={(daylight) => set({ daylight })} />
             <label className="check"><input type="checkbox" checked={options.crowd} onChange={(e) => set({ crowd: e.target.checked })} />Show people</label>
@@ -114,7 +117,7 @@ function Transport({ show }: { show: LiveShow }) {
   const l = show.loop
   return <div className="transport">
     <button className={`icon-button play ${show.playing ? 'on' : ''}`} aria-label={show.playing ? 'Stop' : 'Play'} title="Play or stop (Space)" disabled={!l} onClick={() => show.toggle()}><Icon name={show.playing ? 'stop' : 'play'} /></button>
-    <div className="now"><b>{l?.name ?? 'Choose a loop or a look'}</b><small>{show.next ? `Next: ${show.next.name}` : l ? `${l.lengthBeats / 4} bars` : 'Everything is dark'}</small></div>
+    <div className="now"><b>{l?.name ?? 'Choose what to play'}</b><small>{show.next ? `Next: ${show.next.name}` : l ? `${l.lengthBeats / 4} bars` : show.position ? 'Nothing plays' : 'Everything is dark'}</small></div>
     {l && <Progress show={show} />}
     <label className="inline">BPM<input type="number" aria-label="BPM" min={40} max={220} key={show.bpm} defaultValue={show.bpm} onBlur={(e) => { const v = e.target.valueAsNumber; if (v >= 40 && v <= 220) show.set({ bpm: v }); else e.target.value = String(show.bpm) }} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} /></label>
     <button onClick={() => show.tap()} title="Press on every beat of the music">Tap</button>
@@ -137,6 +140,16 @@ function LooksOn({ show, project }: { show: LiveShow; project: ScreenProps['proj
   const looks = project.staticLooks.filter((l) => l.fixtures.length)
   return <><div className="row between"><small>Looks lie over the loop and take over only what they set.</small>{show.looks.length > 0 && <button className="plain link" onClick={() => show.looks.forEach((id) => show.hold(id, false))}>All off</button>}</div>
     <div className="cueing">{looks.map((l) => { const on = show.looks.includes(l.id); return <button key={l.id} aria-pressed={on} title={l.about?.context} onClick={() => show.hold(l.id, !on)}><b>{l.name}</b><small>{l.fixtures.length} {l.fixtures.length === 1 ? 'light' : 'lights'}</small></button> })}</div>{!looks.length && <p className="hint">No static looks yet.</p>}</>
+}
+
+/** Every position, and what the beams of the chosen one meet in the room as it is on the screen. */
+function Positions({ show, project, room, places }: { show: LiveShow; project: Project; room: Room; places: ReturnType<typeof placesOf> }) {
+  const { venue, context } = project, heads = venue.fixtures.filter((f) => f.capabilities.position), aimed = (p: Project['venue']['positions'][number]) => heads.flatMap((f) => { const a = p.aim.find((x) => x.fixture === f.id); return a ? [{ f, a }] : [] }), on = venue.positions.find((p) => p.id === show.position)
+  const meets = (id: string, aim: { pan: number; tilt: number }) => { const hit = landing(room, places.get(id)!, poseOf(headSetup(venue, context, id), aim)), o = room.objects.find((x) => x.id === hit?.id); return o ? o.name || OBJECT_NAMES[o.kind] : hit?.on ?? 'the open air' }
+  if (!heads.length) return <p className="hint">This venue has no moving heads.</p>
+  return <><div className="row between"><small>The moving heads turn there with a plain beam. Other lights go on as they are.</small>{on && <a className="button" href={`${location.hash.split('/')[0]}/positions/${on.id}`}>Edit</a>}</div>
+    <div className="cueing">{venue.positions.map((p) => { const n = aimed(p).length; return <button key={p.id} aria-pressed={p === on} disabled={!n} title={context.positions[p.id]} onClick={() => show.point(p === on ? undefined : p.id)}><b><KindMark kind="positions" style={toneStyle(project, 'positions', p.id)} />{p.name}</b><small>{n ? `${n} ${n === 1 ? 'head' : 'heads'}` : 'not set here'}</small></button> })}</div>{!venue.positions.length && <p className="hint">No positions yet.</p>}
+    {on && <ul className="beam-hits" aria-label="What the beams meet">{aimed(on).map(({ f, a }) => <li key={f.id}><span>{fixtureLabel(f, context)}, DMX {f.dmx.start}</span><b>{meets(f.id, a)}</b></li>)}</ul>}</>
 }
 
 interface ArrangeProps {

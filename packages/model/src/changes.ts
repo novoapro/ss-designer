@@ -1,4 +1,4 @@
-import { contextOf, fingerprint, hasContextFor, liveMemory } from './context.ts'
+import { contextOf, fingerprint, hasContextFor, liveMemory, SHOW } from './context.ts'
 import { normaliseLook, normaliseLoop, same } from './convert.ts'
 import { modelKey } from './fixture-type.ts'
 import { placesIn } from './playback.ts'
@@ -185,7 +185,8 @@ export function applyChanges(project: Project, input: ChangesInput, /** The firs
   if (c.context) p.context = c.context
   for (const [id, context] of Object.entries(c.contextOn ?? {})) {
     const hit = [...p.autoloops, ...p.staticLooks].find((x) => x.id === id)
-    if (hit) { const next = about({ ...hit.about, context }, undefined).about; if (next) hit.about = next; else delete hit.about }
+    if (id === SHOW) { if (context.trim()) p.context.show = context.trim(); else delete p.context.show }
+    else if (hit) { const next = about({ ...hit.about, context }, undefined).about; if (next) hit.about = next; else delete hit.about }
     else if (positions.some((x) => x.id === id)) remember(p.context.positions, id, context)
     else if (attributeCues.some((x) => x.id === id)) remember(p.context.attributeCues, id, context)
     else issues.push(problem(`contextOn.${id}`, `there is no loop, look, position or attribute cue "${id}"; for a light, use "learned"`))
@@ -310,12 +311,12 @@ export function diffProjects(before: Project, after: Project): Difference[] {
     out.push({ kind: 'changed', type: 'context', id: 'context', name: 'AI Context', details: [
       ...changed(a.models, b.models).map((k) => `AI Context of every ${k}`),
       ...[...changed(a.fixtures, b.fixtures), ...changed(a.positions, b.positions), ...changed(a.attributeCues, b.attributeCues)].map((id) => `AI Context of ${nameOf(id)}`),
-      ...changed(a.eventColours ?? {}, b.eventColours ?? {}).map((id) => `timeline colour of ${nameOf(id)}`), ...(a.general !== b.general ? ['general AI Context'] : []), ...changed(a.rooms ?? {}, b.rooms ?? {}).map((id) => (same(words(a.rooms?.[id]), words(b.rooms?.[id])) ? 'the room' : 'the room and its AI Context')), ...(same(a.palette, b.palette) ? [] : ['colour palette']), ...(same(a.fixtureOrder, b.fixtureOrder) ? [] : ['fixture order']), ...(same(a.manualFixtures, b.manualFixtures) ? [] : ['fixtures typed in by hand']),
+      ...changed(a.eventColours ?? {}, b.eventColours ?? {}).map((id) => `timeline colour of ${nameOf(id)}`), ...(a.show !== b.show ? ['the goal of the show'] : []), ...(a.general !== b.general ? ['general AI Context'] : []), ...changed(a.rooms ?? {}, b.rooms ?? {}).map((id) => (same(words(a.rooms?.[id]), words(b.rooms?.[id])) ? 'the room' : 'the room and its AI Context')), ...(same(a.palette, b.palette) ? [] : ['colour palette']), ...(same(a.fixtureOrder, b.fixtureOrder) ? [] : ['fixture order']), ...(same(a.manualFixtures, b.manualFixtures) ? [] : ['fixtures typed in by hand']),
     ] })
   }
   if (!same(before.memory ?? {}, after.memory ?? {})) {
     const was = before.memory ?? {}, now = after.memory ?? {}, ids = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((id) => !same(was[id], now[id]))
-    const all = [...after.autoloops, ...after.staticLooks, ...after.venue.positions, ...after.venue.attributeCues, ...after.venue.fixtures], nameOf = (id: string) => all.find((x) => x.id === id)?.name ?? (id.startsWith('room:') ? 'the room' : id.replace(/^model:/, ''))
+    const all = [...after.autoloops, ...after.staticLooks, ...after.venue.positions, ...after.venue.attributeCues, ...after.venue.fixtures], nameOf = (id: string) => all.find((x) => x.id === id)?.name ?? (id === SHOW ? 'the goal of the show' : id.startsWith('room:') ? 'the room' : id.replace(/^model:/, ''))
     out.push({ kind: 'changed', type: 'memory', id: 'memory', name: 'AI memory', details: ids.map((id) => `${nameOf(id)}: ${now[id] ? (was[id] ? 'rewritten' : 'made') : 'removed'}`) })
   }
   return out

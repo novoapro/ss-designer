@@ -120,6 +120,7 @@ const ModelContext = z.strictObject({
 export const AiContext = z.strictObject({
   schema: z.literal('context/v1'),
   general: z.string(),
+  show: z.string().optional().describe('What the show is for, how it should feel and how it goes from start to end. Every loop, look, position and cue serves it'),
   models: z.record(z.string(), ModelContext).default({}).describe('Brand and model, as "ssd describe" names them, to what is true for every light of that model'),
   fixtures: z.record(z.string(), FixtureContext).describe('Fixture id to what is true for that one light only'),
   positions: z.record(z.string(), z.string()).describe('Position id to what it looks like in the room'),
@@ -156,7 +157,7 @@ export const Changes = z.strictObject({
   rename: z.record(z.string(), newName).optional().describe('Loop, look, position, attribute cue or group id to new name'),
   buttonColours: z.record(z.string(), buttonColour.nullable()).optional().describe('Loop or look id to the colour of its button, without sending the whole loop or look; null to stop setting it'),
   buttonModes: z.record(z.string(), buttonMode.nullable()).optional().describe('Static look id to the mode of its button, without sending the whole look; null to stop setting it'),
-  contextOn: z.record(z.string(), z.string()).optional().describe('Loop, look, position or attribute cue id to its AI Context, without sending the rest. It replaces the one there is; an empty text removes it'),
+  contextOn: z.record(z.string(), z.string()).optional().describe('Loop, look, position or attribute cue id, or "show:goal" for the goal of the whole show, to its AI Context, without sending the rest. It replaces the one there is; an empty text removes it'),
   move: z.array(z.strictObject({ loop: z.string(), bank: z.int(), position: z.int().min(1).optional() })).optional().describe('One after the other. To let two loops switch places, move each to the place of the other'),
   moveLooks: z.array(z.strictObject({ look: z.string(), slot: z.int().min(1) })).optional().describe('The new slot of static looks, all at once: only the result has to fit. To let two looks switch places, give each the slot of the other'),
   banks: z.array(z.strictObject({ number: z.int(), name: newName })).optional().describe('Rename banks'),
@@ -164,7 +165,7 @@ export const Changes = z.strictObject({
   learned: z.record(z.string(), z.strictObject({ context: z.string().trim().min(1).optional().describe('True for this one light, such as where it stands. Added as a new line to its AI Context; nothing is replaced'), model: z.string().trim().min(1).optional().describe('True for every light of the same brand and model, such as what a gobo value shows. Added as a new line to the AI Context of the model'), manual: link.optional().describe('Web address of the manual whose DMX map matches the fixture, when the model has none yet'), mount: FixtureContext.shape.mount })).optional()
     .describe('Fixture id to confirmed facts about it, from the user or a manual, so nobody has to ask again'),
   context: AiContext.optional(),
-  memory: z.record(z.string(), z.string().trim().min(1).nullable()).optional().describe('Id of what an AI Context is about to the memory of it: the same context in the form that serves agents best, which they then read instead of the text of the user. The id is that of a loop, look, position, attribute cue or fixture, or "general", "model:<brand and model>" or "room:<venue id>", as "ssd describe" shows them. It is stored after every other change here and ends by itself when that text changes. null removes it'),
+  memory: z.record(z.string(), z.string().trim().min(1).nullable()).optional().describe('Id of what an AI Context is about to the memory of it: the same context in the form that serves agents best, which they then read instead of the text of the user. The id is that of a loop, look, position, attribute cue or fixture, or "general", "show:goal", "model:<brand and model>" or "room:<venue id>", as "ssd describe" shows them. It is stored after every other change here and ends by itself when that text changes. null removes it'),
 })
 
 /** By what the context is about: what an agent made of it, and which text it was made from. */

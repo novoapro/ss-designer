@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { attributesOf } from '@ssd/codec'
-import { aimAt, aimInRoom, contextOf, cueSheet, distance, directionText, eventCodes, findTarget, findVenue, fixtureId, forAgent, GENERAL, hasContextFor, groupsOf, guessType, headSetup, landsOn, memoryOf, modelContext, modelled, roomContext, roomText, poseOf, rangeText, InvalidError, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, meaningOf, modelKey, MOVEMENT_SHAPES, said, readFolder, readText, TRASH, venueOf, venuesOf, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
+import { aimAt, aimInRoom, contextOf, cueSheet, distance, directionText, eventCodes, findTarget, findVenue, fixtureId, forAgent, GENERAL, hasContextFor, groupsOf, guessType, headSetup, landsOn, memoryOf, modelContext, modelled, planText, SHOW, roomContext, roomText, poseOf, rangeText, InvalidError, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, meaningOf, modelKey, MOVEMENT_SHAPES, said, readFolder, readText, TRASH, venueOf, venuesOf, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
 
 const HELP = `ssd - work on SoundSwitch projects in readable form
 
@@ -14,12 +14,13 @@ const HELP = `ssd - work on SoundSwitch projects in readable form
                                  --keep-files: only take it off the list 
   ssd describe                   Fixtures, abilities, positions, cues, banks, free slots, the room and
                                  where everything in it is, AI Context
+  ssd plan                       The show as a whole: its goal, what each loop and look does for it, what they are made of, gaps
   ssd list [text]                Loops and looks, optionally only names containing the text
                                  With the colour of each button, toggle or press for looks, and the AI Context of each
   ssd show <id>                  Print one loop, look, position or attribute cue as JSON, also by its code on the timeline
   ssd sheet <loop id>            What every fixture does in a loop, bar by bar, and what to look at
   ssd context <id>               The AI Context of anything as the user wrote it, and the memory agents made of it. The id of
-                                 a loop, look, position, cue or fixture, or general, model:<brand and model>, room:<venue id>
+                                 a loop, look, position, cue or fixture, or show:goal, general, model:<brand and model>, room:<venue id>
                                  Without an id: everything that has one, and which have a memory
   ssd aim <who>=<turn>/<height>  Pan and tilt for a direction, for every head (all=0/-30) or each one
                                  (fx-1=-25/10 fx-2=25/10). Degrees as seen from the room: turn + is right, height + is up
@@ -86,7 +87,7 @@ const LONG = 600
 const noted = (p: Project, id: string) => { const text = forAgent(p, id); return text ? `  - ${text.replaceAll('\n', '; ')}${marked(p, id)}` : '' }
 const marked = (p: Project, id: string) => (memoryOf(p, id) ? ' {memory}' : '')
 /** Everything that can have AI Context, with what to call it. */
-const contexts = (p: Project): [id: string, name: string][] => [[GENERAL, 'the venue, the crowd and the style'], ...venuesOf(p.venue).map((v) => [roomContext(v.id), `the room of ${v.name}`] as [string, string]), ...[...new Set(p.venue.fixtures.map(modelKey))].map((k) => [modelContext(k), `every ${k}`] as [string, string]), ...[...p.venue.fixtures, ...p.venue.positions, ...p.venue.attributeCues, ...p.autoloops, ...p.staticLooks].map((x) => [x.id, x.name] as [string, string])]
+const contexts = (p: Project): [id: string, name: string][] => [[SHOW, 'the goal of the show'], [GENERAL, 'the venue, the crowd and the style'], ...venuesOf(p.venue).map((v) => [roomContext(v.id), `the room of ${v.name}`] as [string, string]), ...[...new Set(p.venue.fixtures.map(modelKey))].map((k) => [modelContext(k), `every ${k}`] as [string, string]), ...[...p.venue.fixtures, ...p.venue.positions, ...p.venue.attributeCues, ...p.autoloops, ...p.staticLooks].map((x) => [x.id, x.name] as [string, string])]
 
 function describe(p: Project, channels: Map<string, string>, folder: string): string {
   const v = p.venue, out: string[] = v.venues ? [] : [`Venue: ${v.name}`], inIt = (x: { venue?: string | undefined }) => (v.venues ? `  in ${venueOf(v, x).name}` : '')
@@ -95,6 +96,7 @@ function describe(p: Project, channels: Map<string, string>, folder: string): st
     out.push('VENUES (each has its own lights and static looks; loops, positions and cues are shared, with values of their own for each)')
     for (const x of v.venues) out.push(`  ${x.name}  ${x.id}  ${v.fixtures.filter((f) => f.venue === x.id).length} fixtures, ${p.staticLooks.filter((l) => l.venue === x.id).length} static looks`)
   }
+  out.push(`Goal of the show (${SHOW})${marked(p, SHOW)}: ${forAgent(p, SHOW) ?? 'none yet; it comes before the first loop'}`)
   if (p.context.general) out.push(`AI Context${marked(p, GENERAL)}: ${forAgent(p, GENERAL)}`)
   out.push('', 'BRANDS AND MODELS (the name to search the web for; the AI Context here is true for every light of that model)')
   for (const key of new Set(v.fixtures.map(modelKey))) {
@@ -180,6 +182,7 @@ function run() {
       if (ws.skills(id)?.outdated) console.log('NOTE: the AI skills and rules in this project are out of date. Tell the user they can update them in the app, or with "./ssd update-skills", and then start a new Claude session.\n')
       return console.log(describe(ws.load(id), channels, ws.path(id)))
     }
+    case 'plan': return console.log(planText(ws.load(project())))
     case 'list': {
       const p = ws.load(project()), shown = ws.shownButtons(project()), hit = (n: string) => !arg || n.toLowerCase().includes(arg.toLowerCase())
       const button = (l: { id: string }) => { const set = [shown.colours[l.id], shown.modes[l.id]].filter(Boolean); return set.length ? `  button ${set.join(' ')}` : '' }
@@ -245,7 +248,7 @@ function run() {
     case 'apply': {
       const from = need('a JSON file')
       const changes = JSON.parse(readText(from === '-' ? 0 : resolve(cwd, from))) as Changes
-      printIssues(ws.apply(project(), changes))
+      printIssues(ws.apply(project(), changes, { purpose: true }))
       return console.log('Applied. Run "ssd diff" to review.')
     }
     case 'validate': {

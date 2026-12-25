@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path'
 import type { z } from 'zod'
 import { forgetButtons, paintButtons, planButtons, shownButtons, wantedButtons, type ButtonColours } from './buttons.ts'
 import { liveMemory } from './context.ts'
+import { purposeIssues } from './plan.ts'
 import { applyChanges, diffProjects, InvalidError, pathOf, type Difference } from './changes.ts'
 import { arranged, fixtureId, same, type Known } from './convert.ts'
 import { parentOf } from './rig.ts'
@@ -540,14 +541,14 @@ export class Workspace {
   }
 
   /** Validates first and swaps the whole folder last, so a rejected or interrupted change leaves the project as it was. */
-  apply(id: string, changes: Changes, options: { source?: ChangeSet['source']; revision?: string } = {}): Issue[] { return this.alone(id, () => this.doApply(id, changes, options)) }
-  private doApply(id: string, changes: Changes, options: { source?: ChangeSet['source']; revision?: string }): Issue[] {
+  apply(id: string, changes: Changes, options: { source?: ChangeSet['source']; revision?: string; /** Refuses what does not say what it is for; see `plan.ts`. */ purpose?: boolean } = {}): Issue[] { return this.alone(id, () => this.doApply(id, changes, options)) }
+  private doApply(id: string, changes: Changes, options: { source?: ChangeSet['source']; revision?: string; purpose?: boolean }): Issue[] {
     const source = options.source ?? 'agent'
     if (options.revision !== undefined && options.revision !== this.revision(id)) throw new ConflictError('The project changed since you opened it. Reload and try again.')
     const last = this.changeSets(id).at(-1)
     if (source === 'agent' && last?.source !== 'agent') throw new Error('Start a change set first: ssd begin "<the request>"')
     const current = this.load(id), next = applyChanges(current, changes, this.nextRow(id)), carried = this.carryButtons(id, current, next, changes)
-    const issues = this.check(id, next)
+    const issues = [...(options.purpose ? purposeIssues(current, next) : []), ...this.check(id, next)]
     if (issues.some((i) => i.level === 'error')) throw new InvalidError('Nothing was changed because the result has errors.', issues)
     const info = this.info(id), again = [...Object.keys(changes.buttonColours ?? {}), ...carried.colours], modes = [...Object.keys(changes.buttonModes ?? {}), ...carried.modes]
     if (again.length + modes.length && info.buttons) writeFileSync(this.dir(id, 'info.json'), json({ ...info, buttons: forgetButtons(next, again, info.buttons, modes) }))

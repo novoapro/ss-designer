@@ -6,6 +6,7 @@ import { directionText, headSetup, motorSigns } from '../../../../packages/model
 import { BulkBar, copyNames, useSelection } from '../bulk'
 import { Dialog } from '../dialog'
 import { AiContextField } from '../ai-context'
+import { BEAM } from '../live/show'
 import { fill, fixtureLabel, Icon, mayLose, Num, Page, useUnsaved, type Openable, type Save, type ScreenProps } from '../ui'
 import { eventCodes } from '../../../../packages/model/src/event-codes.ts'
 import { autoTone, KindMark, tone as toneStyle, ToneField } from '../marks'
@@ -13,7 +14,6 @@ import { FixtureWidget, headPose, TopView } from '../widgets'
 
 type Position = Project['venue']['positions'][number]
 type Cue = Project['venue']['attributeCues'][number]
-const BEAM = '#F2D59B'
 type Kind = 'positions' | 'attributeCues'
 
 const usesOf = (p: Project, id: string) => [
@@ -163,7 +163,7 @@ function PositionPanel({ project, whole, save, position, close, copy, onDirty, o
   return (
     <Panel {...{ project, whole, save, close, copy, onDirty, name, context, shade, setName, setContext, setShade }} kind="positions" item={position} dirty={moved.length > 0 || name !== position.name || context !== old || shade !== was}
       onSave={() => void save({ positions: [{ id: position.id, name: name.trim(), ...(moved.length ? { aim: moved } : {}), ...(context !== old ? { context } : {}), ...(shade !== was ? { colour: shade ?? null } : {}) }] })}>
-      <h3>Where the heads point</h3>
+      <div className="row between"><h3>Where the heads point</h3>{position.aim.length > 0 && <a className="button" title="In your room, as it was last saved" href={`${location.hash.split('/')[0]}/live/${position.id}`}><Icon name="live" />See in 3D</a>}</div>
       {!aim.length ? <><p className="muted">{heads.length ? 'This position is not set for the heads of this venue, so they stay where they are when it is used.' : 'This venue has no moving heads.'}</p>{heads.length > 0 && <button onClick={() => setAim(heads.map((f) => ({ fixture: f.id, pan: headSetup(project.venue, project.context, f.id).frontPan, tilt: 75 })))}>Set it for this venue</button>}</> : <>
       <div className="aims">{aim.map((a, i) => { const pose = headPose(project, a.fixture, a)!; return <figure key={a.fixture}><b>{i + 1}</b><div className="showcase"><FixtureWidget type="moving-head" body={bodyOf(project.venue.fixtures.find((f) => f.id === a.fixture)!, project.context)} glow={{ level: 90, colour: BEAM, pose }} /><TopView pose={pose} colour={BEAM} /></div><figcaption>{directionText(pose)}</figcaption></figure> })}</div>
       <p className="muted">Large: seen from the room. Small: seen from above, with the room at the bottom.</p>

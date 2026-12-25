@@ -9,11 +9,12 @@ import { venuesOf } from './rig.ts'
  *
  * What a context is about is told by an id: that of a loop, look, position, attribute cue or fixture, or one of these.
  */
-export const GENERAL = 'general', modelContext = (key: string) => `model:${key}`, roomContext = (venue: string) => `room:${venue}`
+export const GENERAL = 'general', SHOW = 'show:goal', modelContext = (key: string) => `model:${key}`, roomContext = (venue: string) => `room:${venue}`
 
 /** The text the user wrote. For a room it includes what is written on the things in it, which have no memory of their own. */
 export function contextOf(p: Project, id: string): string | undefined {
   const c = p.context, text = id === GENERAL ? c.general
+    : id === SHOW ? c.show
     : id.startsWith('model:') ? c.models[id.slice(6)]?.context
     : id.startsWith('room:') ? roomWords(p, id.slice(5))
     : c.positions[id] ?? c.attributeCues[id] ?? c.fixtures[id]?.context ?? [...p.autoloops, ...p.staticLooks].find((x) => x.id === id)?.about?.context
@@ -24,7 +25,7 @@ function roomWords(p: Project, venue: string) {
   return room && [room.context, ...room.objects.map((o) => o.context && `${o.name || o.kind} (${o.id}): ${o.context}`)].filter(Boolean).join('\n')
 }
 /** Whether there is something of that id at all, with or without context. */
-export const hasContextFor = (p: Project, id: string) => id === GENERAL || (id.startsWith('model:') ? p.venue.fixtures.some((f) => modelKey(f) === id.slice(6)) : id.startsWith('room:') ? venuesOf(p.venue).some((v) => v.id === id.slice(5))
+export const hasContextFor = (p: Project, id: string) => id === GENERAL || id === SHOW || (id.startsWith('model:') ? p.venue.fixtures.some((f) => modelKey(f) === id.slice(6)) : id.startsWith('room:') ? venuesOf(p.venue).some((v) => v.id === id.slice(5))
   : [...p.autoloops, ...p.staticLooks, ...p.venue.positions, ...p.venue.attributeCues, ...p.venue.fixtures].some((x) => x.id === id))
 
 /** Tells one text from another. The app and the browser need the same answer at once, which rules out the browser's own hashes. */

@@ -12,7 +12,7 @@ import { hashFor } from '../shell'
 import { Groups } from './Groups'
 import { Manual } from './Manual'
 import { Describe } from './Describe'
-import { GENERAL, modelContext } from '../../../../packages/model/src/context.ts'
+import { GENERAL, modelContext, SHOW } from '../../../../packages/model/src/context.ts'
 import { AiContextField } from '../ai-context'
 import { FIXTURE_TYPES, FixtureWidget, headPose, Lamp, TopView, TYPE_NAMES, typeOf, useLampSize, type FixtureType } from '../widgets'
 
@@ -115,7 +115,8 @@ export function Overview({ id: projectId, project, whole, save, loaded }: Screen
       <section className="dmx" aria-label="DMX map"><div className="dmx-bar">{blocks.map((x) => { const name = partsOf(x).length > 1 ? x.profile : fixtureLabel(x, context); return <button key={x.id} aria-pressed={partsOf(x).some((o) => o.id === chosen)} onClick={() => setChosen(x.id)} style={{ left: `${((x.dmx.start - 1) / last) * 100}%`, width: `${(x.dmx.channels / last) * 100}%` }} title={`${name}: DMX ${dmxRange(x)}`} aria-label={`${name}: DMX ${dmxRange(x)}`}><span>{name}</span></button> })}</div><div className="row between"><small>DMX 1</small><small>{last}</small></div></section>
       <Groups project={project} whole={whole} save={save} pick={setChosen} />
       <div className="columns">
-        <section><h2>About this venue</h2><AiContextField about={GENERAL} label="AI Context of the venue" rows={6} value={context.general} placeholder="Weddings of 80 to 120 people. The bar is on the right. No strobe before ten." onChange={(general) => setContext({ ...context, general })} hint="Anything agents should know about the venue, the crowd or your style. It is never sent to SoundSwitch." />
+        <section><h2>The show</h2><AiContextField about={SHOW} label="AI Context of the show" rows={5} value={context.show ?? ''} placeholder="A winter wedding for 90. Elegant until the first dance, then a party that peaks at midnight and ends warm." onChange={(show) => setContext(({ show: _s, ...now }) => (show ? { ...now, show } : now))} hint="What it is for, how it should feel and how it goes from start to end. Every loop, look, position and cue an agent makes has to serve this." />
+          <h2>About this venue</h2><AiContextField about={GENERAL} label="AI Context of the venue" rows={6} value={context.general} placeholder="Weddings of 80 to 120 people. The bar is on the right. No strobe before ten." onChange={(general) => setContext({ ...context, general })} hint="Anything agents should know about the venue, the crowd or your style. It is never sent to SoundSwitch." />
           {!!loaded.warnings.length && <details><summary>{loaded.warnings.length} things to know about this project</summary><ul className="links">{loaded.warnings.map((w) => <li key={w}>{w}</li>)}</ul></details>}</section>
         <section><h2>Fixtures SoundSwitch does not know</h2><p className="muted">For information only. To control one, add it in SoundSwitch and save there, then import the changes when this app offers them.</p>
           {context.manualFixtures.map((m, i) => <p key={i} className="row between"><span>{m.name}, DMX {m.dmxStart}: {m.channels.map((c) => `${c.channel} ${c.function}`).join(', ')}</span><button className="icon-button" aria-label={`Remove ${m.name}`} onClick={() => setContext({ ...context, manualFixtures: context.manualFixtures.toSpliced(i, 1) })}><Icon name="close" /></button></p>)}

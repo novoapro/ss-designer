@@ -11,6 +11,8 @@ This skill decides **what** to make. **Load the `soundswitch-project` skill firs
 
 It holds for any rig. Think in what a fixture *can do* and where it stands, never in fixture names from another project.
 
+**Goal first, then building blocks, then loops.** Everything serves the goal of the show: a cue or position exists for a purpose, and a loop or look is put together from those with a reason. `./ssd apply` refuses what does not say what it is for.
+
 You may create whatever the design needs: attribute cues, positions, loops, looks. Do not limit the idea to the cues and positions that happen to exist, and do not wait to be asked for them. An empty project is a normal place to start.
 
 | Read | When |
@@ -34,12 +36,13 @@ You may create whatever the design needs: attribute cues, positions, loops, look
 
 ## Steps
 
-1. **See what there is.** `./ssd describe`. The fixtures it lists are the whole rig; if it lists several venues, each venue is a rig of its own, and you design for the one the user means. Groups it lists were made by the user: they often are the casting already. Their AI Context, and the project's `CLAUDE.md`, outrank this guide. **Turn all of it into design decisions** (below). If it shows THE ROOM, draw it for yourself: who is where, what surfaces there are, and which light reaches what.
+1. **See what there is.** `./ssd describe`, then `./ssd plan`: the goal of the show, what each loop and look does for it, the building blocks by role, and the gaps. The fixtures it lists are the whole rig; if it lists several venues, each venue is a rig of its own, and you design for the one the user means. Groups it lists were made by the user: they often are the casting already. Their AI Context, and the project's `CLAUDE.md`, outrank this guide. **Turn all of it into design decisions** (below). If it shows THE ROOM, draw it for yourself: who is where, what surfaces there are, and which light reaches what.
 2. **Read the brief**, and when it is about something that exists, its AI Context: that is the goal so far, and what the user says now corrects it. Occasion, mood, colours, music, how many loops and looks. Creative choices are yours: make them and say what you chose. Ask only when the answer is the user's to give, such as a couple's colours.
+   **Settle the goal of the show** before anything else: what it is for, how it should feel, how it goes from start to end, and what is saved for the peak. If `plan` has none, write it from the brief, the venue's AI Context and what exists, save it with `"contextOn": { "show:goal": "..." }`, and tell the user what you wrote. If there is one, serve it; change it only when the user says something that changes it.
 3. **Cast the rig**: sort the fixtures into groups by ability and place, and give each group its job (below).
-4. **Find the idea** for each loop in one sentence, its visual rule and its form (artistry.md), then write its score: who leads, supports and rests in each phrase, how the groups relate, and what is held back (below).
+4. **Find the idea** for each loop. First its job: which moment of the show it serves, and what comes before and after it. Then the idea in one sentence, its visual rule and its form (artistry.md), then write its score: who leads, supports and rests in each phrase, how the groups relate, and what is held back (below).
 5. **Get the facts it needs** about the fixtures: AI Context, then the manual the user gave, then the web, then ask the user and wait (below).
-6. **Build the palette**: the positions and attribute cues the scores call for.
+6. **Build the palette before any loop** (below): the positions and attribute cues the scores call for, each with a purpose and a role. Reuse what fits by its purpose, and create what is missing.
 7. **Write the loops**, and apply everything as one change set. Fill in `about` for each loop and look, with a `context` that says what it is meant to achieve: the sentence from step 4, the moment it is for and what must stay. Give every new position and cue its AI Context as well, and a timeline `colour` that says its role (peak, build, accent, groove, calm, base, texture, people or off; the table is in the `soundswitch-project` skill). Then look at the loop as the user will see it: the colours should tell its story, calm to peak, before anything is played. Give every loop and look a button colour, and every look a button mode (both below).
 8. **Check each loop** with `./ssd sheet <loop id>` and `scripts/tally.mjs`, score it and improve it (below). Do not skip this: it is how you see the loop.
 9. **Tell the user** in plain words: what each loop looks like and when to use it, what you created, how their AI Context shaped it, which fixture facts came from where and that you saved them, and what to check on the real lights.
@@ -158,6 +161,43 @@ This is one form of many: do not copy it. Pick yours in artistry.md. Always fill
 
 If two rows could swap places without anyone noticing, the loop has no direction: give it one.
 
+## The palette: building blocks with a purpose
+
+Go through the roles and the score together. For each role the show needs, name the block that fills it, or make one:
+
+| Role | Position | Attribute cue |
+|---|---|---|
+| Base | Where the heads rest and return to | "Clean": every special channel neutral |
+| Calm | Low, slow, close together | A soft gobo, a slow pattern |
+| People | The couple, the booth, the crowd's chest | |
+| Groove | A pair or family to travel between | |
+| Build | Rising, narrowing | The effect that hints at the peak; **smoke on**, before the beams that need it |
+| Accent | One odd place | One short hit |
+| Texture | | Gobo, prism, laser, built-in patterns |
+| Peak | The widest or highest picture | Strobe or white hit, prism turning |
+| Off | | The partner that ends each effect, **smoke off** above all |
+
+- **Choose by purpose, never by name or because it is there.** If you cannot say why this position belongs in this phrase, it does not.
+- **A block without a purpose cannot be used in something new.** Work it out from its name, its values and what its beams land on, or ask, and save it with `contextOn`. Do that only for the ones you use.
+- **The same block means the same thing in every loop.** That is what makes loops one show: people learn that this picture is the chorus and that white is the peak.
+- A block nobody uses is clutter. Make it with the loop that needs it.
+
+## Movement, strobe and smoke
+
+A rig that has them should show them, each where it means something. `apply` warns when a loop leaves one out that its energy calls for, and `plan` lists what no loop uses.
+
+| Energy | Movement of the heads | Strobe | Smoke |
+|---|---|---|---|
+| low | Still, or one slow small shape | None | None, or one soft puff if the user likes it |
+| mid | Yes: slow to medium, in the phrase the heads lead | None unless asked | Seldom |
+| high | Yes: a shape that suits the phrase, mirrored | One short burst at the end of a phrase | One burst in some loops of the set |
+| peak | Yes, or a held picture that breaks into movement | The hit that marks the peak | One burst 4 to 8 beats before the peak, off again in the same loop |
+
+- **Movement** goes in `movements`, always around a position chosen for it, after the heads have arrived. Vary shape, size and speed between loops: a circle in every loop is no choice.
+- **Strobe** goes in `strobe`, or a cue on a light with its own strobe channel. Keep it under the flash limit below.
+- **Smoke** is a pair of cues, on and off. If the rig has a machine and no such pair, make it. Not in every loop: a room fills up, and loops repeat.
+- **What the user says wins**: "never strobe", a room without smoke, a head that should stay still. Then leave it out and say so in the loop's AI Context.
+
 ## Positions
 
 A position says where **each** head points, so it is a composition, not a coordinate. Decide the picture, then get the numbers with `./ssd aim`: `./ssd aim fx-1=-25/15 fx-2=25/15` (turn, then height, in degrees as seen from the room). When the user has modelled the room, aim at what is in it instead, so each head gets the angle that is right from where it stands: `./ssd aim all=@crowd`, `fx-1=@booth:left`, `fx-2=@1.5,4,0`. Design a family of positions around the real things there (the people, the booth, a white wall, the bar), check with `describe` what each beam lands on, and heed "BLOCKED". Never invent pan and tilt values.
@@ -269,7 +309,8 @@ Ask: **would the user want to let go of the button?**
 
 10. **Heads**: does every movement end before a new position, and start only after the heads arrive? `MUST FIX` in the tally names each one that does not.
 11. **AI Context**: does each light do what it says the light is best at, and does every cue and position reach every light that is lit?
-12. **No duplicates**: in `./ssd show <loop id>`, does any track repeat what `main` already does in the same beats? Take that layer or stretch out; the light looks the same without it.
+12. **Goal**: does every position, cue, movement, strobe and puff of smoke in it have a reason that serves this loop's moment, and the loop one that serves the show? Are the warnings about movement, strobe and smoke fixed, or explained in its AI Context?
+13. **No duplicates**: in `./ssd show <loop id>`, does any track repeat what `main` already does in the same beats? Take that layer or stretch out; the light looks the same without it.
 
 **Count it.** The eye forgives too much in a table, so measure. The script is in this skill's folder, and takes the groups you cast:
 

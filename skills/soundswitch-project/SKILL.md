@@ -18,12 +18,24 @@ On Windows `./ssd` works the same in PowerShell and Git Bash. In PowerShell, lea
 ## Steps
 
 1. `ssd describe`: fixtures and what each can do, positions, attribute cues, banks, free slots, the room with where everything in it is, and the user's AI Context. Always start here. If there is no `./ssd` where you are, ask the user to open the project in the app and start you with the command shown there under Work with Claude.
+   Then `ssd plan`: the show as a whole. Its goal, what each loop and look does for it, the positions and cues by role with their purpose, and what is missing.
 2. `ssd list [text]` and `ssd show <id>`: read what exists, with the AI Context of each. If there are loops, look at one before writing your first.
 3. `ssd begin "<the user's request>"`: starts a change set. Once per request.
 4. Write a changes file in a temporary folder and run `ssd apply <file>`. It is all or nothing. On `ERROR`, fix what it names and apply again; `allowed:` lists valid values. Read every `WARNING` and fix it unless it is intended.
 5. `ssd sheet <loop id>` shows what every fixture does in each bar, venue by venue. Read it for every loop you made or changed.
 6. `ssd diff`: it names the beats that changed; confirm that only what was asked for changed. `ssd undo` reverts the whole change set.
 7. Tell the user what changed, in plain words. Your work ends with the project saved here. Getting it into SoundSwitch is the user's step, with Export in the app: do not do it, check it or plan around it. If they ask you to, point them there.
+
+## What `apply` asks of you
+
+A show is only one show if everything in it has a reason. `apply` therefore gives an `ERROR` when:
+
+- you add a loop or look and **the show has no goal** (`contextOn` with the id `show:goal`);
+- a **new loop or look** has no `about.context`, or a new loop no `about.energy` (`low`, `mid`, `high`, `peak`);
+- a **new position or cue** has no `context`, or no `colour` with a meaning from the table below;
+- something you make or change **starts to use a position or cue without AI Context**. Give it one with `contextOn`, from its name, its values and where the beams land, or ask the user.
+
+It gives a `WARNING` when a new position or cue is used by nothing, or a new loop leaves out the movement, strobe or smoke its energy calls for. All of it may be in one file. Write the real reason: a line that only gets past the check helps nobody.
 
 ## Changes file
 
@@ -41,7 +53,7 @@ Every key is optional. `ssd schema changes` prints the full schema.
   "rename": { "loop-004": "New name" },
   "buttonColours": { "loop-004": "#FF00FF", "look-007": "#FFFFFF" },
   "buttonModes": { "look-007": "press" },
-  "contextOn": { "loop-004": "Slow and warm for the first dance. The heads lead, the washes only breathe" },
+  "contextOn": { "show:goal": "A winter wedding. Elegant until the first dance, then a party that peaks at midnight", "loop-004": "Slow and warm for the first dance. The heads lead, the washes only breathe" },
   "move": [ { "loop": "loop-004", "bank": 2, "position": 1 } ],
   "moveLooks": [ { "look": "look-007", "slot": 33 } ],
   "banks": [ { "number": 2, "name": "Party" } ],
@@ -93,11 +105,11 @@ The user can model the space in the app (**Live show**, **Arrange the room**). `
 
 AI Context is where the next round of changes starts. It is kept with the project only and never reaches SoundSwitch, so write it for whoever works on this next.
 
-- **Where:** `about.context` in a loop or look, `context` on a position or cue. `list` and `describe` show them at the end of the line, `show` in full. For one that exists, `contextOn` sets it without resending the rest, and takes the id of any of the four.
+- **Where:** `about.context` in a loop or look, `context` on a position or cue. `list` and `describe` show them at the end of the line, `show` in full. For one that exists, `contextOn` sets it without resending the rest, and takes the id of any of the four, or `show:goal` for the goal of the whole show.
 - **Before you change something, read its AI Context** and take it as the goal, unless the user now says otherwise. If it has none, work out the goal from the name, `about` and the content.
 - **Write it for everything you create**, in 2 to 4 plain sentences: the goal (which moment, how it should feel), the idea that carries it (who leads, what is held back), and what must stay when it is changed. For a position or cue: what it looks like, when to use it, and the cue that ends it. Do not list events, beats or values: those can be read from the content. `request` is what the user asked for, the context is what you made of it.
 - **After a change, bring it up to date** when the goal or idea changed, and add what the user told you about it ("too busy for dinner"), as that is worth the most next time. Send the complete text, since it replaces the old one. Keep what the user wrote that still holds. Leaving `context` out keeps the old one; an empty text removes it.
-- Do not add AI Context to things the request is not about, unless the user asks for it.
+- Do not add AI Context to things the request is not about, unless the user asks for it. A position or cue you use is part of the request.
 
 ### Memory: a long context, made short for agents
 
@@ -107,7 +119,7 @@ The user writes in their own way, and a long text is read by every agent, every 
 - **Work from the original**, with `ssd context <id>`, never from an older memory. Without an id it lists everything that has AI Context.
 - **Lose nothing that matters:** every fact, value, limit, "never" and "only when", and who said it when it says so. Drop repetition, politeness and what any agent knows. Add nothing: no guesses, no ideas of your own, no facts from elsewhere. New facts go into the context itself, with `learned` or `contextOn`.
 - **Write it as short lines, one fact each**, in the words the project uses for its channels and things. If it would not come out clearly shorter, or something is unclear or contradicts itself, make none and ask the user.
-- **Save it** in the same change set: `"memory": { "model:Chauvet Kinta FX ILS": "Laser: 10-49 red\n..." }`. The id is that of a loop, look, position, cue or fixture, or `general`, `model:<brand and model>` or `room:<venue id>`, as `describe` prints them.
+- **Save it** in the same change set: `"memory": { "model:Chauvet Kinta FX ILS": "Laser: 10-49 red\n..." }`. The id is that of a loop, look, position, cue or fixture, or `show:goal`, `general`, `model:<brand and model>` or `room:<venue id>`, as `describe` prints them.
 - **For a room**, it covers the text on the room and on all things in it. Leave out places and distances: `describe` always gives the current ones.
 - **It ends by itself when the text changes**, whoever changes it, also with your own `learned` or `contextOn`. A `memory` in the same file is stored after those, so write it for the new text.
 - If the user says an agent misunderstood something, compare the two with `ssd context <id>`. A wrong memory is removed with `null`, or replaced.

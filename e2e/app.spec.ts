@@ -241,7 +241,7 @@ test('drag static looks around their bank and onto another one, and switch with 
   await expect(look('look-005')).toHaveCount(0)
   // Fill bank 2, then move one there: it asks for the pad.
   const f = info.outputPath('fill.json'), one = JSON.parse(readFileSync(join(dir, 'static-looks/look-010.json'), 'utf8'))
-  writeFileSync(f, JSON.stringify({ staticLooks: Array.from({ length: 31 }, (_, i) => ({ ...one, id: `fill-${i + 34}`, name: `Fill ${i + 34}`, slot: i + 34 })) }))
+  writeFileSync(f, JSON.stringify({ staticLooks: Array.from({ length: 31 }, (_, i) => ({ ...one, id: `fill-${i + 34}`, name: `Fill ${i + 34}`, slot: i + 34, about: { context: 'Fills the bank' } })), contextOn: { 'show:goal': 'Test' } }))
   ssd('begin', 'fill bank 2'); ssd('apply', f)
   await page.getByRole('button', { name: 'Load the new version' }).click()
   await expect(page.locator('.bank-tab').nth(1)).toContainText('32/32')
@@ -585,6 +585,21 @@ test('name and AI Context of a loop and a look can be changed together, from the
   await box.getByLabel('Name', { exact: true }).fill('Flash'); await box.getByLabel('AI Context', { exact: true }).fill('Only for the drop'); await box.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('button', { name: 'Actions for Flash' })).toBeVisible()
   expect(ssd('list', 'Flash')).toContain('- Only for the drop')
+})
+
+test('the goal of the show is written on the Venue page, and an agent works towards it', async ({ page }, info) => {
+  await page.goto('/')
+  const ssd = ssdIn(await openCopy(page, info, 'Goal')), goal = page.getByLabel('AI Context of the show'), f = info.outputPath('g.json')
+  const refused = (changes: object) => { writeFileSync(f, JSON.stringify(changes)); try { ssd('apply', f); return '' } catch (e) { const o = e as { stdout?: string; stderr?: string }; return `${o.stdout}${o.stderr}` } }
+  ssd('begin', 'a loop'); expect(refused({ autoloops: CALIBRATION.autoloops })).toContain('the show has no goal yet')
+  await page.getByRole('link', { name: 'Venue' }).click()
+  await goal.fill('A wedding that peaks at midnight'); await page.getByRole('button', { name: /^Save/ }).first().click(); await expect(page.getByText('Saved. Changed context')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('goal.png'), fullPage: true })
+  expect(ssd('plan')).toContain('A wedding that peaks at midnight'); expect(ssd('describe')).toContain('Goal of the show (show:goal): A wedding that peaks at midnight')
+  ssd('begin', 'another'); expect(refused({ autoloops: CALIBRATION.autoloops })).toContain('nothing says what it is for')
+  // An agent refines it, and the app shows that.
+  expect(refused({ contextOn: { 'show:goal': 'Ends warm' } })).toBe('')
+  await page.getByRole('button', { name: 'Load the new version' }).click(); await expect(goal).toHaveValue('Ends warm')
 })
 
 test('AI Context on a loop and a look are written in the app and by an agent, and each reads the other', async ({ page }, info) => {
@@ -1680,6 +1695,33 @@ test('live show: things have a colour and AI Context, and agents can aim at them
   await expect(memory).toContainText('saving it resets the memory')
   await page.getByRole('button', { name: 'Save', exact: true }).click(); await expect(memory).toHaveCount(0)
   expect(ssd('describe')).toContain('The DJ likes light')
+})
+
+test('live show: a position is shown in the room, on its own, while arranging, and from the Positions page', async ({ page }, info) => {
+  await page.goto('/')
+  await openCopy(page, info, 'Point')
+  await page.getByRole('link', { name: 'Live show', exact: true }).click(); await ready(page)
+  const canvas = page.locator('.room-view canvas'), pads = page.locator('.cueing button'), beams = page.getByRole('list', { name: 'What the beams meet' }).getByRole('listitem'), lit = async () => Number(await canvas.getAttribute('data-lit'))
+  await page.getByRole('button', { name: 'Positions', exact: true }).click()
+  expect(await lit()).toBe(0)
+  await pads.filter({ hasText: 'DJ Booth' }).click()
+  await expect.poll(lit).toBe(2); await expect(beams).toHaveCount(2)
+  await expect(page.locator('.live-position')).toContainText('DJ Booth')
+  const before = await beams.allTextContents(), side = (await page.locator('.live-side').boundingBox())!, first = (await beams.first().boundingBox())!
+  expect(first.x >= side.x && first.y > side.y).toBe(true)
+  await page.waitForTimeout(2500); await page.screenshot({ path: info.outputPath('position.png') })
+  await pads.filter({ hasText: /^Up/ }).click()
+  await expect(beams.first()).toContainText('the ceiling'); expect(await beams.allTextContents()).not.toEqual(before)
+  await page.waitForTimeout(2500); await page.screenshot({ path: info.outputPath('position-up.png') })
+  // It stays on while things are moved.
+  await page.getByRole('button', { name: 'Arrange the room' }).click(); await expect(page.locator('.live-position')).toContainText('Up'); expect(await lit()).toBe(2)
+  await page.getByRole('button', { name: 'Stop showing this position' }).click(); await expect.poll(lit).toBe(0)
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  // There and back.
+  await pads.filter({ hasText: 'DJ Booth' }).click(); await page.getByRole('link', { name: 'Edit', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Where the heads point' })).toBeVisible()
+  await page.getByRole('link', { name: 'See in 3D' }).click(); await ready(page)
+  await expect(page.locator('.live-position')).toContainText('DJ Booth'); await expect.poll(lit).toBe(2)
 })
 
 test('live show: arrange lights and things, and find them there again', async ({ page }, info) => {

@@ -12,6 +12,7 @@ These apply to every project. Rules in the project's own `CLAUDE.md` win where t
 - Search the web only for make and model, never for the user's name, venue or project.
 - **The AI Context of a loop, look, position or cue says what it is meant to achieve.** Read it before you change one, and start from it. What the user asks now wins over it; then update it, and keep what the user wrote in it that still holds.
 - **Where a memory is shown, it stands for the AI Context it was made from.** Follow it as you would the user's own text. Make one only of long context you have worked with (see "Memory" in the `soundswitch-project` skill), and never add anything to it the user did not say or confirm.
+- **Everything has a goal towards the show.** `./ssd plan` shows it. Goal first, then positions and cues with a purpose, then loops and looks made of them. If the show has no goal, write one from the request and what the user told you, and say so. The user's own goal is only changed when they ask.
 - One request is one change set: `./ssd begin "<the user's request>"`, then `./ssd apply`.
 - The user may have the web app open on the same project. If something changed since you read it, read it again before applying.
 
@@ -48,6 +49,7 @@ Otherwise make a sensible choice, and say what you chose.
 ## Before you say it is done
 
 1. `./ssd sheet` for every new or changed loop shows fixtures working together, not just valid events.
-2. `./ssd apply` reported no errors, and you fixed or can explain each warning.
-3. `./ssd diff` lists only what was asked for.
-4. Tell the user what changed, using names and bars rather than ids, what you decided for them, and that it has not been seen on the real lights.
+2. `./ssd plan` shows what you made with its goal, and the rig's movement, strobe and smoke used where they belong or left out for a reason you wrote down.
+3. `./ssd apply` reported no errors, and you fixed or can explain each warning.
+4. `./ssd diff` lists only what was asked for.
+5. Tell the user what changed, using names and bars rather than ids, what you decided for them, and that it has not been seen on the real lights.

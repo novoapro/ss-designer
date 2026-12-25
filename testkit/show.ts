@@ -140,7 +140,7 @@ const indexes = (banks: [string, number[]][], nameOf: (slot: number) => string, 
 const nameOf = (slot: number) => { const [bank, slots] = BANKS.find(([, l]) => l.includes(slot))!, name = bank.split(' : ')[1]!; return `${name === 'Dynamic' ? 'Dynamic Autoloop' : name} ${slots.indexOf(slot) + 1}` }
 export const positionId = at
 /** A loop with one of everything at known beats, as an agent would send it. */
-export const CALIBRATION = { autoloops: [{ schema: 'autoloop/v1', id: 'calibration', name: 'Calibration', bank: 1, lengthBeats: 64, tracks: [], main: {
+export const CALIBRATION = { contextOn: { 'show:goal': 'Checks the lights', [at('Stage Left')]: 'The left side', [at('Stage Right')]: 'The right side', [cues.find((c) => c.name === 'MH - Gobo Star')!.guid]: 'A star' }, autoloops: [{ schema: 'autoloop/v1', id: 'calibration', name: 'Calibration', bank: 1, lengthBeats: 64, tracks: [], about: { context: 'Shows every kind of event once, to check the timeline', energy: 'low' }, main: {
   intensity: [{ beat: 0, percent: 40 }, { beat: 16, percent: 100 }, { beat: 40, percent: 60 }, { beat: 64, percent: 40 }],
   colour: [{ from: 0, to: 16, start: '#FF0000', end: '#FF0000' }, { from: 32, to: 48, start: '#0000FF', end: '#FF0000' }],
   strobe: [{ from: 52, to: 56, start: 50, end: 50 }], positions: [{ beat: 0, position: 'Stage Left' }, { beat: 32, position: 'Stage Right' }],
