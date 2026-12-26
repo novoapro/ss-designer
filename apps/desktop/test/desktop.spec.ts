@@ -10,7 +10,8 @@ const unpacked = MAC ? (process.arch === 'arm64' ? 'mac-arm64' : 'mac') : 'win-u
 const exe = join(release, unpacked, MAC ? 'SS Designer.app/Contents/MacOS/SS Designer' : 'SS Designer.exe')
 
 let app: ElectronApplication | undefined
-test.afterEach(async () => { await app?.evaluate(({ app }) => app.exit(0)).catch(() => {}); app = undefined })
+// Quits as a user would, so the server is stopped too. One that stays behind would keep the test run from ending.
+test.afterEach(async () => { const mine = app; app = undefined; await mine?.close() })
 async function start(info: TestInfo) {
   app = await _electron.launch({
     executablePath: exe, args: [`--user-data-dir=${info.outputPath('user')}`],
