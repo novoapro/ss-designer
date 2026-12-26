@@ -1,79 +1,124 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import { bodyOf } from '../../../packages/model/src/body.ts'
+import { seen } from '../../../packages/model/src/extra.ts'
 import { alike, takesColour } from '../../../packages/model/src/rig.ts'
 import { roomOf } from '../../../packages/model/src/room.ts'
-import { DARK, withLook, type Signal } from '../../../packages/model/src/simulate.ts'
+import { DARK, effectsOf, withLook, type Signal } from '../../../packages/model/src/simulate.ts'
 import type { Fixture, LookFixture, Project } from './api'
-import { useSelection } from './bulk'
+import type { ViewName } from './live/engine'
+import { allowFlashes } from './live/flashes'
 import { BEAM } from './live/show'
-import RoomView, { type Source } from './live/RoomView'
+import RoomView, { VIEWS, type Source } from './live/RoomView'
 import { Colour, dmxRange, fill, fixtureLabel, InGroup, Num, partsOf, Slider } from './ui'
 import { FixtureWidget, glowOf, typeOf } from './widgets'
 
-/** What a static look or an attribute cue does with its lights. A cue only has their attributes. */
+/** What a static look or an attribute cue does with its lights. A cue only has what no track of a loop can do. */
 export type Kind = 'look' | 'cue'
 type Part = { [K in keyof LookFixture]?: LookFixture[K] | undefined }
 
-/** What a light shows. A look is all there is; a cue has no light of its own, so a plain beam makes its gobos and patterns visible. */
-const shows = (project: Project, kind: Kind, f: Fixture, v: LookFixture | undefined): Signal =>
-  withLook(project, kind === 'cue' && v && (f.capabilities.dimmer || takesColour(f)) ? { ...DARK, colour: BEAM, level: 80 } : DARK, v)
-
-/** The lights in the room, with nothing else on. Only drawn while it is open. */
-export function InRoom({ project, kind, values }: { project: Project; kind: Kind; values: LookFixture[] }) {
-  const [open, setOpen] = useState(false)
-  return <details className="in-room" onToggle={(e) => setOpen(e.currentTarget.open)}><summary>See it in the room</summary>{open && <Room project={project} kind={kind} values={values} />}</details>
+/** Whether the light gets no colour or level from the look or cue, so that nothing else it does could be seen. White LEDs, lasers and smoke show by themselves. */
+function needsBeam(project: Project, f: Fixture, v: LookFixture) {
+  if (!(f.capabilities.dimmer || takesColour(f))) return false
+  if (v.colour !== undefined || v.intensity !== undefined || v.strobe !== undefined || v.position !== undefined) return v.colour === undefined
+  const e = effectsOf(f, project.context, v.attributes ?? {})
+  return !(e.white || e.flash || e.smoke || e.laser)
 }
+const shows = (project: Project, f: Fixture, v: LookFixture | undefined): Signal => withLook(project, v && needsBeam(project, f, v) ? { ...DARK, colour: BEAM, level: 100 } : DARK, v)
+
+/** The lights in the room, with nothing else on. */
 function Room({ project, kind, values }: { project: Project; kind: Kind; values: LookFixture[] }) {
-  const room = useMemo(() => roomOf(project.context, project.venue.id, project.venue.fixtures), [project])
-  const source = useMemo<Source>(() => ({ running: () => true, at: () => performance.now() / 1000, beat: () => 0, signal: (f) => shows(project, kind, f, values.find((x) => x.fixture === f.id)), subscribe: () => () => {} }), [project, kind, values])
-  return <div className="room-box"><RoomView project={project} room={room} source={source} label={`The ${kind} in your room`} /></div>
+  const [view, setView] = useState<ViewName>('front'), [flash, setFlash] = useState(false), options = useMemo(() => ({ flash }), [flash])
+  const room = useMemo(() => roomOf(project.context, project.venue.id, project.venue.fixtures), [project]), valueOf = (f: Fixture) => values.find((x) => x.fixture === f.id)
+  const source = useMemo<Source>(() => ({ running: () => true, at: () => performance.now() / 1000, beat: () => 0, signal: (f) => shows(project, f, values.find((x) => x.fixture === f.id)), subscribe: () => () => {} }), [project, values])
+  const plain = project.venue.fixtures.some((f) => { const v = valueOf(f); return v && needsBeam(project, f, v) }), strobes = values.some((v) => v.strobe)
+  return <>
+    <div className="room-box"><RoomView project={project} room={room} source={source} view={view} options={options} label={`The ${kind} in your room`}>
+      <div className="live-views segments" role="group" aria-label="Look from">{VIEWS.map(([v, name, hint]) => <button key={v} title={hint} aria-pressed={view === v} onClick={() => setView(v)}>{name}</button>)}<button aria-pressed={flash} title={flash ? 'Strobes flash' : 'Strobes are shown as steady light'} onClick={async () => { if (flash || await allowFlashes()) setFlash(!flash) }}>Strobe</button></div>
+    </RoomView></div>
+    <small className="room-says">{!values.length ? `This ${kind} sets nothing yet. Choose lights on the left and tick what they should do.` : [strobes && !flash && 'Strobes are shown as steady light: press Strobe to see them flash.', plain && `Lights that get no colour from this ${kind} are shown with a plain, warm beam.`].filter(Boolean).join(' ')}</small>
+  </>
+}
+
+/** What is set on a light, in a few words. */
+function summary(project: Project, v: LookFixture | undefined): string {
+  if (!v) return 'Nothing set'
+  return [v.intensity !== undefined && `${v.intensity}%`, v.strobe !== undefined && `strobe ${v.strobe}%`, v.position && (project.venue.positions.find((p) => p.id === v.position)?.name ?? 'position'), ...Object.entries(v.attributes ?? {}).map(([a, x]) => `${a} ${x}`)].filter(Boolean).join(', ') || 'Colour'
 }
 
 /**
- * A card for every light, with what the look or cue sets on it. Ticked lights of the same kind are changed together: only what is changed goes to
- * all of them, the rest stays as it is on each.
+ * The editor of a look or cue: the lights by kind, the room, and what the chosen lights do. A whole kind can be chosen, or some of its lights.
+ * Only what is changed goes to all of them; the rest stays as it is on each.
  */
-export function Lights({ project, kind, values, change, except }: {
+export function LightEditor({ project, kind, values, change, except, children }: {
   project: Project; kind: Kind; values: LookFixture[]
   /** Gets the ids to change, and what makes the new values of a light from its old ones. */
   change: (ids: string[], edit: (old: LookFixture) => LookFixture) => void
   /** The cue on the screen, which is not named as having the same value. */
   except?: string
+  /** What there is to say about the look or cue itself, under the room. */
+  children: ReactNode
 }) {
-  const { venue, context } = project, lights = kind === 'cue' ? venue.fixtures.filter((f) => f.attributes.length || values.some((v) => v.fixture === f.id)) : venue.fixtures
-  const kinds = lights.filter((f, i) => lights.findIndex((o) => alike(o, f)) === i).map((f) => lights.filter((o) => alike(o, f))).filter((l) => l.length > 1), several = lights.filter((f) => kinds.some((k) => k.includes(f))).map((f) => f.id)
-  const sel = useSelection(several, several)
-  const nameOf = (k: Fixture[]) => (kinds.filter((o) => o[0]!.profile === k[0]!.profile).length > 1 ? `${k[0]!.profile}, ${k[0]!.name}` : k[0]!.profile)
-  if (!lights.length) return <p className="muted">No light in this venue has attributes to set.</p>
-  return <>
-    {kinds.length > 0 && <div className="together" role="group" aria-label="Change lights together"><span>Change together</span>{kinds.map((k) => <label className="check" key={k[0]!.id}>{sel.group(k.map((f) => f.id), nameOf(k))}{nameOf(k)}<small>×{k.length}</small></label>)}{sel.active && <button className="plain link" onClick={sel.clear}>Clear selection</button>}</div>}
-    <div className="cards">{lights.map((f) => {
-      const v = values.find((x) => x.fixture === f.id), c = f.capabilities, name = fixtureLabel(f, context)
-      const reach = sel.has(f.id) ? lights.filter((o) => sel.has(o.id) && alike(o, f)) : [f]
-      const edit = (part: Part | ((old: LookFixture) => Part)) => change(reach.map((o) => o.id), (old) => Object.fromEntries(Object.entries({ ...old, ...(typeof part === 'function' ? part(old) : part) }).filter(([, x]) => x !== undefined)) as LookFixture)
-      const toggle = <K extends keyof LookFixture>(key: K, text: string, initial: NonNullable<LookFixture[K]>) => <label className="check"><input type="checkbox" aria-label={`${name} ${text}`} checked={v?.[key] !== undefined} onChange={(e) => edit({ [key]: e.target.checked ? initial : undefined })} />{text}</label>
-      // One attribute at a time, so lights that are changed together keep their other ones.
-      const put = (attribute: string, x: number | undefined) => edit((old) => { const { [attribute]: _o, ...rest } = old.attributes ?? {}, next = x === undefined ? rest : { ...rest, [attribute]: Math.round(x) }; return { attributes: Object.keys(next).length ? next : undefined } })
-      const attributes = [...new Set([...f.attributes.map((a) => a.name), ...Object.keys(v?.attributes ?? {})])].map((a) => {
-        const value = v?.attributes?.[a], same = value === undefined ? [] : venue.attributeCues.filter((q) => q.id !== except && q.settings.some((s) => s.fixture === f.id && s.attribute === a && s.value === value)).map((q) => q.name)
-        return <div key={a}><label className="check"><input type="checkbox" aria-label={`${name} ${a}`} checked={value !== undefined} onChange={(e) => put(a, e.target.checked ? 0 : undefined)} />{a}</label>
-          {value !== undefined && <div className="slider raw"><input type="range" aria-label={`${name} ${a} slider`} min={0} max={255} value={value} style={fill(value, 255)} onChange={(e) => put(a, e.target.valueAsNumber)} /><Num label={`${name} ${a} value`} value={value} min={0} max={255} onChange={(x) => put(a, x)} />{same.length > 0 && <small>Same value as {same.slice(0, 2).join(', ')}{same.length > 2 && ` and ${same.length - 2} more`}</small>}</div>}</div>
-      })
-      return (
-        <article className={`card ${v ? 'used' : ''} ${sel.has(f.id) ? 'picked' : ''}`} key={f.id} aria-label={`${name}, DMX ${dmxRange(f)}`}>
-          <header className="row between"><h2>{name}</h2><span className="row"><small>DMX {dmxRange(f)}</small>{several.includes(f.id) && sel.box(f.id, `${name}, DMX ${dmxRange(f)}`)}</span></header>
-          <InGroup project={project} id={f.id} />
-          <div className="showcase"><FixtureWidget type={typeOf(f, context)} body={bodyOf(f, context)} glow={glowOf(project, f, shows(project, kind, f, v))} /></div>
-          {reach.length > 1 && <p className="reach">Changes go to {reach.length} lights</p>}
-          {kind === 'cue' ? attributes : <>
-            {c.dimmer && <>{toggle('intensity', 'Intensity', 100)}{v?.intensity !== undefined && <Slider label="Level" value={v.intensity} onChange={(intensity) => edit({ intensity })} />}</>}
-            {takesColour(f) && <><label className="check"><input type="checkbox" aria-label={`${name} Colour`} checked={v?.colour !== undefined} onChange={(e) => edit({ colour: !e.target.checked ? undefined : c.colour === 'none' ? '#000000' : '#FFFFFF', colourExtra: e.target.checked && c.colour === 'none' ? { [f.colourExtras![0]!.part]: 255 } : undefined })} />Colour</label>
-              {v?.colour && <Colour label={`${name} colour`} value={v.colour} extra={v.colourExtra} parts={partsOf(project, reach)} rgb={c.colour !== 'none'} fixture={f} onChange={(colour, colourExtra) => edit({ colour, colourExtra })} />}</>}
-            {c.strobe && <>{toggle('strobe', 'Strobe', 50)}{v?.strobe !== undefined && <Slider label="Speed" value={v.strobe} onChange={(strobe) => edit({ strobe })} />}</>}
-            {c.position && venue.positions.length > 0 && <>{toggle('position', 'Position', venue.positions[0]!.id)}{v?.position && <select aria-label={`${name} aim`} value={v.position} onChange={(e) => edit({ position: e.target.value })}>{venue.positions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}</>}
-            {attributes.length > 0 && <details open={!!v?.attributes}><summary>Other attributes (0 to 255)</summary>{attributes}</details>}</>}
-        </article>
-      )
-    })}</div>
-  </>
+  const { venue, context } = project, valueOf = (f: Fixture) => values.find((v) => v.fixture === f.id), name = (f: Fixture) => fixtureLabel(f, context)
+  // White, amber and UV are part of the colour on a track, so a cue leaves them out too, unless it has them already.
+  const own = (f: Fixture) => f.attributes.filter((a) => kind === 'look' || !f.colourExtras?.some((x) => x.channel === a.channel)).map((a) => a.name)
+  const lights = kind === 'cue' ? venue.fixtures.filter((f) => own(f).length || valueOf(f)) : venue.fixtures
+  const kinds = lights.filter((f, i) => lights.findIndex((o) => alike(o, f)) === i).map((f) => lights.filter((o) => alike(o, f)))
+  const titleOf = (k: Fixture[]) => (k.every((f) => name(f) === name(k[0]!)) ? name(k[0]!) : k[0]!.profile)
+  const [picked, setPicked] = useState<string[]>(() => (kinds.find((k) => k.some(valueOf)) ?? kinds[0] ?? []).map((f) => f.id))
+  const chosen = lights.filter((f) => picked.includes(f.id)), first = chosen[0]
+  /** Cmd, Ctrl or Shift adds a light of the same kind, or lets go of it. */
+  const press = (e: MouseEvent, f: Fixture) => {
+    if (!(e.metaKey || e.ctrlKey || e.shiftKey) || !first || !alike(first, f)) return setPicked([f.id])
+    const next = picked.includes(f.id) ? picked.filter((id) => id !== f.id) : [...picked, f.id]
+    if (next.length) setPicked(next)
+  }
+  const row = (f: Fixture) => { const v = valueOf(f); return <button key={f.id} className="light" aria-pressed={picked.includes(f.id)} aria-label={`${name(f)}, DMX ${dmxRange(f)}`} onClick={(e) => press(e, f)}>
+    <FixtureWidget type={typeOf(f, context)} body={bodyOf(f, context)} glow={glowOf(project, f, shows(project, f, v))} />
+    <span><b>{name(f)}</b><small>DMX {dmxRange(f)}</small><small className={v ? 'set' : ''}>{v?.colour && <i style={{ background: seen(v.colour, v.colourExtra) }} />}{summary(project, v)}</small></span></button> }
+  if (!lights.length) return <div className="body"><p className="muted">No light in this venue has anything {kind === 'cue' ? 'a cue can set' : 'to set'}.</p>{children}</div>
+  return (
+    <div className="light-editor">
+      <div className="light-list" role="group" aria-label="Lights">{kinds.map((k) => k.length === 1 ? row(k[0]!) : <div key={k[0]!.id} className="light-kind" role="group" aria-label={titleOf(k)}>
+        <button className="whole" aria-pressed={k.every((f) => picked.includes(f.id))} aria-label={`All ${k.length} ${titleOf(k)}`} title={k[0]!.profile} onClick={() => setPicked(k.map((f) => f.id))}><b>{titleOf(k)}</b><small>All {k.length}</small></button>{k.map(row)}</div>)}
+        {kinds.some((k) => k.length > 2) && <small className="room-says">Hold Cmd or Ctrl to choose several lights of a kind.</small>}</div>
+      <div className="light-room"><Room project={project} kind={kind} values={values} />{children}</div>
+      {first && <Properties key={kinds.findIndex((k) => k.includes(first))} {...{ project, kind, values, except }} chosen={chosen} title={chosen.length > 1 ? titleOf(chosen) : name(first)} attributes={[...new Set([...own(first), ...chosen.flatMap((f) => Object.keys(valueOf(f)?.attributes ?? {}))])]} change={(edit) => change(chosen.map((f) => f.id), edit)} />}
+    </div>
+  )
+}
+
+/** What the chosen lights do, which are all of one kind. */
+function Properties({ project, kind, values, chosen, title, attributes, change, except }: { project: Project; kind: Kind; values: LookFixture[]; chosen: Fixture[]; title: string; attributes: string[]; change: (edit: (old: LookFixture) => LookFixture) => void; except?: string | undefined }) {
+  const f = chosen[0]!, c = f.capabilities, { venue } = project, all = chosen.map((x) => values.find((v) => v.fixture === x.id))
+  const edit = (part: Part | ((old: LookFixture) => Part)) => change((old) => Object.fromEntries(Object.entries({ ...old, ...(typeof part === 'function' ? part(old) : part) }).filter(([, x]) => x !== undefined)) as LookFixture)
+  /** One property: a tick for whether it is set, and under it how. Lights that differ say so, and the first change makes them the same. */
+  const property = <T,>(text: string, get: (v: LookFixture) => T | undefined, put: (x: T | undefined) => void, initial: T, say: (x: T) => string, control: (x: T) => ReactNode) => {
+    const got = all.map((v) => (v ? get(v) : undefined)), set = got.filter((x) => x !== undefined), x = set[0], some = set.length > 0 && set.length < got.length, differ = new Set(set.map((s) => JSON.stringify(s))).size > 1
+    return <div className="property" key={text}><label className="check"><input type="checkbox" aria-label={text} checked={set.length === got.length} ref={(el) => { if (el) el.indeterminate = some }} onChange={() => put(set.length === got.length ? undefined : x ?? initial)} />{text}</label>
+      {x !== undefined && <>{control(x)}{(some || differ) && <small className="mixed">Not the same on all: {got.map((s) => (s === undefined ? 'not set' : say(s))).join(', ')}. A change goes to all {got.length}.</small>}</>}</div>
+  }
+  const sameAs = (a: string, value: number) => {
+    const same = venue.attributeCues.filter((q) => q.id !== except && q.settings.some((s) => s.fixture === f.id && s.attribute === a && s.value === value)).map((q) => q.name)
+    return same.length > 0 && <small>Same value as {same.slice(0, 2).join(', ')}{same.length > 2 && ` and ${same.length - 2} more`}</small>
+  }
+  type Tint = Pick<LookFixture, 'colour' | 'colourExtra'>
+  const rgb = c.colour !== 'none', none: Tint = rgb ? { colour: '#FFFFFF' } : { colour: '#000000', colourExtra: { [f.colourExtras?.[0]?.part ?? 'white']: 255 } }
+  const list = attributes.map((a) => property<number>(a, (v) => v.attributes?.[a],
+    // One attribute at a time, so each light keeps its other ones.
+    (x) => edit((old) => { const { [a]: _o, ...rest } = old.attributes ?? {}, next = x === undefined ? rest : { ...rest, [a]: Math.round(x) }; return { attributes: Object.keys(next).length ? next : undefined } }), 0, String,
+    (x) => { const put = (n: number) => edit((old) => ({ attributes: { ...old.attributes, [a]: Math.round(n) } })); return <div className="slider raw"><input type="range" aria-label={`${a} slider`} min={0} max={255} value={x} style={fill(x, 255)} onChange={(e) => put(e.target.valueAsNumber)} /><Num label={`${a} value`} value={x} min={0} max={255} onChange={put} />{sameAs(a, x)}</div> }))
+  return (
+    <section className="light-set" aria-label="What they do">
+      <header><div><h2>{title}</h2><small>{chosen.length > 1 ? `Changes go to all ${chosen.length} lights` : `DMX ${dmxRange(f)}, only this light`}</small></div>{all.some(Boolean) && <button className="plain link" onClick={() => change((old) => ({ fixture: old.fixture }))}>Set nothing</button>}</header>
+      {chosen.length === 1 && <InGroup project={project} id={f.id} />}
+      {kind === 'look' && <>
+        {c.dimmer && property<number>('Intensity', (v) => v.intensity, (intensity) => edit({ intensity }), 100, (x) => `${x}%`, (x) => <Slider label="Level" value={x} onChange={(intensity) => edit({ intensity })} />)}
+        {takesColour(f) && property<Tint>('Colour', (v) => (v.colour === undefined ? undefined : { colour: v.colour, ...(v.colourExtra ? { colourExtra: v.colourExtra } : {}) }), (x) => edit({ colour: x?.colour, colourExtra: x?.colourExtra }), none, (x) => x.colour!, (x) => <Colour label="Light colour" value={x.colour!} extra={x.colourExtra} parts={partsOf(project, chosen)} rgb={rgb} fixture={f} onChange={(colour, colourExtra) => edit({ colour, colourExtra })} />)}
+        {c.strobe && property<number>('Strobe', (v) => v.strobe, (strobe) => edit({ strobe }), 50, (x) => `${x}%`, (x) => <Slider label="Speed" value={x} onChange={(strobe) => edit({ strobe })} />)}
+        {c.position && venue.positions.length > 0 && property<string>('Position', (v) => v.position, (position) => edit({ position }), venue.positions[0]!.id, (x) => venue.positions.find((p) => p.id === x)?.name ?? x, (x) => <select aria-label="Aim" value={x} onChange={(e) => edit({ position: e.target.value })}>{venue.positions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
+        {list.length > 0 && <h3>Other attributes</h3>}</>}
+      {list}
+      {list.length > 0 && <p className="muted">These are raw DMX values, 0 to 255. The fixture's manual says what each number does.</p>}
+    </section>
+  )
 }

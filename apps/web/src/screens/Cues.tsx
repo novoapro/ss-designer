@@ -7,7 +7,7 @@ import { BulkBar, copyNames, useSelection } from '../bulk'
 import { Dialog } from '../dialog'
 import { AiContextField } from '../ai-context'
 import { BEAM } from '../live/show'
-import { InRoom, Lights } from '../lights'
+import { LightEditor } from '../lights'
 import { EditableText, fill, fixtureLabel, Icon, mayLose, Num, Page, useUnsaved, type Openable, type Save, type ScreenProps } from '../ui'
 import { eventCodes } from '../../../../packages/model/src/event-codes.ts'
 import { autoTone, KindMark, tone as toneStyle, ToneField } from '../marks'
@@ -222,11 +222,9 @@ function CueEditor({ project, whole, save, cue, onBack, copy }: { project: Proje
         <button className="icon-button" aria-label="Duplicate cue" title={dirty ? 'Save first' : 'Duplicate'} disabled={dirty} onClick={copy}><Icon name="copy" /></button><button className="icon-button danger" aria-label="Delete cue" title="Delete" onClick={() => setRemoving(true)}><Icon name="trash" /></button>
         <button className="primary" disabled={!dirty} onClick={async () => { if (await save(changes)) onBack() }}>Save</button></header>
       {removing && <RemoveDialog {...{ project, whole, save }} kind="attributeCues" item={cue} cancel={() => setRemoving(false)} done={onBack} />}
-      <div className="body"><p className="muted lead">Tick what this cue should set. Everything else keeps running.{uses > 0 && ` Saving changes it in ${inUse(uses)}.`}</p>
-        <div className="cue-about"><AiContextField about={cue.id} value={context} placeholder="Star shapes on the ceiling. Good for slow songs." onChange={setContext} /><div><ToneField value={shade} auto={autoTone(project, 'cues', cue.id)} onChange={setShade} /><UsedIn whole={whole} id={cue.id} /></div></div>
-        <InRoom project={project} kind="cue" values={values} />
-        <Lights project={project} kind="cue" values={values} change={change} except={cue.id} />
-        <p className="muted lead">Values are raw DMX, 0 to 255. The fixture's manual says what each number does.</p></div>
+      <LightEditor project={project} kind="cue" values={values} change={change} except={cue.id}><p className="muted">A cue sets what the tracks of a loop cannot: intensity, colour, strobe, positions and movement stay with the loop.{uses > 0 && ` Saving changes this cue in ${inUse(uses)}.`}</p>
+        <AiContextField about={cue.id} value={context} placeholder="Star shapes on the ceiling. Good for slow songs." onChange={setContext} />
+        <ToneField value={shade} auto={autoTone(project, 'cues', cue.id)} onChange={setShade} /><UsedIn whole={whole} id={cue.id} /></LightEditor>
     </main>
   )
 }

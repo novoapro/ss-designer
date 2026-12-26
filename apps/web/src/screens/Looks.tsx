@@ -8,7 +8,7 @@ import { EditableText, Icon, Menu, Page, useUnsaved, type Openable, type ScreenP
 import { ButtonColourDialog, PadColour, type Shown } from '../button-colour'
 import { BulkBar, copyNames, useSelection } from '../bulk'
 import { BANKS, BankBar, Pads, PER_BANK, SwitchDialog, useBank } from '../pads'
-import { InRoom, Lights } from '../lights'
+import { LightEditor } from '../lights'
 
 const MODES = [['toggle', 'Toggle', 'Press for on, press again for off'], ['press', 'Press', 'On only while held']] as const
 
@@ -92,10 +92,8 @@ function LookEditor({ project, save, look, onBack }: Omit<ScreenProps, 'whole'> 
     <main className="view">
       <header className="toolbar"><button className="icon-button" aria-label="Back to static looks" onClick={onBack}><Icon name="back" /></button><h1 data-morph={look.id}><EditableText label="look" value={draft.name} onSave={(name) => setDraft({ ...draft, name })} /></h1><button className="icon-button" aria-label="Edit name and AI Context" title="Name and AI Context" onClick={() => setAbout(true)}><Icon name="edit" /></button>{about && <AboutDialog what="look" id={draft.id} ok="Use it" name={draft.name} context={draft.about?.context ?? ''} close={() => setAbout(false)} onSave={(name, context) => setDraft({ ...draft, name, ...withContext(draft.about, context) })} />}{dirty && <span className="tag">Not saved</span>}<span className="grow" />
         <button className="primary" disabled={!dirty} onClick={async () => { if (await save({ staticLooks: [{ ...draft, ...withContext(draft.about, draft.about?.context ?? '') }] })) onBack() }}>Save</button></header>
-      <div className="body"><p className="muted lead">Tick what this look should control. Everything else keeps running.</p>
-      <div className="look-context"><AiContextField about={draft.id} value={draft.about?.context ?? ''} placeholder="Warm light for speeches. Faces stay visible, nothing moves." onChange={(context) => setDraft({ ...draft, ...withContext(draft.about, context) })} /></div>
-      <InRoom project={project} kind="look" values={draft.fixtures} />
-      <Lights project={project} kind="look" values={draft.fixtures} change={change} /></div>
+      <LightEditor project={project} kind="look" values={draft.fixtures} change={change}><p className="muted">What is not ticked keeps running from the loop under the look.</p>
+        <AiContextField about={draft.id} value={draft.about?.context ?? ''} placeholder="Warm light for speeches. Faces stay visible, nothing moves." onChange={(context) => setDraft({ ...draft, ...withContext(draft.about, context) })} /></LightEditor>
     </main>
   )
 }
