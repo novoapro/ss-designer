@@ -1,9 +1,10 @@
 #!/usr/bin/env -S npx tsx
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { attributesOf } from '@ssd/codec'
-import { aimAt, aimInRoom, contextOf, cueSheet, distance, directionText, eventCodes, findTarget, findVenue, fixtureId, forAgent, GENERAL, hasContextFor, groupsOf, guessType, headSetup, landsOn, memoryOf, modelContext, modelled, planText, SHOW, roomContext, roomText, poseOf, rangeText, InvalidError, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, meaningOf, modelKey, MOVEMENT_SHAPES, said, readFolder, readText, TRASH, venueOf, venuesOf, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
+import { APP_DATA, aimAt, aimInRoom, contextOf, cueSheet, distance, directionText, eventCodes, findTarget, findVenue, fixtureId, forAgent, GENERAL, hasContextFor, groupsOf, guessType, headSetup, landsOn, memoryOf, modelContext, modelled, planText, SHOW, roomContext, roomText, poseOf, rangeText, InvalidError, isPackaged, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, meaningOf, modelKey, MOVEMENT_SHAPES, said, readFolder, readText, TRASH, venueOf, venuesOf, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
 
 const HELP = `ssd - work on SoundSwitch projects in readable form
 
@@ -32,6 +33,7 @@ const HELP = `ssd - work on SoundSwitch projects in readable form
   ssd apply <file.json>          Validate and apply changes, all or nothing ("-" reads stdin)
   ssd validate                   Check the whole project
   ssd diff [change set]          What the latest (or given) change set did
+  ssd run <script.mjs> [...]     Run a JavaScript file, for who has no Node.js; the rest of the line goes to the script
   ssd rules                      Show the rules for working on this project
   ssd undo                       Revert the latest change set
   ssd update-skills              Replace this project's AI skills and rules with the latest recommended ones
@@ -50,16 +52,18 @@ const HELP_INSIDE = (() => {
     .join('\n').replace('work on SoundSwitch projects in readable form', 'work on this light show project').trimEnd()
 })()
 
-const HERE = resolve(import.meta.dirname, '../../..')
+/** The desktop app has this command as one file, next to the skills and rules. */
+const HERE = isPackaged(import.meta.dirname) ? import.meta.dirname : resolve(import.meta.dirname, '../../..')
+const DATA = process.env.SSD_DATA ?? (isPackaged(HERE) ? APP_DATA : join(HERE, 'data'))
 const cwd = process.env.INIT_CWD ?? process.cwd()
 /** Set when ssd was started through the link inside a project folder. */
 const inside = process.env.SSD_HERE && resolve(process.env.SSD_HERE)
-const ws = new Workspace(inside ? dirname(inside) : process.env.SSD_DATA ?? join(HERE, 'data'), HERE)
+const ws = new Workspace(inside ? dirname(inside) : DATA, HERE)
 
 /** The app's own list, for commands that are not about the project this was started in. */
-const home = () => new Workspace(process.env.SSD_DATA ?? join(HERE, 'data'), HERE)
+const home = () => new Workspace(DATA, HERE)
 
-const { values, positionals } = (() => { try { return parseArgs({ allowPositionals: true, options: { project: { type: 'string', short: 'p' }, help: { type: 'boolean', short: 'h' }, force: { type: 'boolean' }, overwrite: { type: 'boolean' }, keep: { type: 'string' }, venue: { type: 'string' }, 'keep-files': { type: 'boolean' }, copy: { type: 'string' } } }) } catch (e) { console.error(`ERROR ${(e as Error).message}`); return process.exit(1) } })()
+const { values, positionals } = (() => { try { return parseArgs({ args: process.argv.slice(2, process.argv[2] === 'run' ? 4 : undefined), allowPositionals: true, options: { project: { type: 'string', short: 'p' }, help: { type: 'boolean', short: 'h' }, force: { type: 'boolean' }, overwrite: { type: 'boolean' }, keep: { type: 'string' }, venue: { type: 'string' }, 'keep-files': { type: 'boolean' }, copy: { type: 'string' } } }) } catch (e) { console.error(`ERROR ${(e as Error).message}`); return process.exit(1) } })()
 const [command, arg] = positionals
 
 const need = (what: string): string => { if (!arg) throw new Error(`Missing ${what}. Run "ssd --help".`); return arg }
@@ -266,6 +270,12 @@ function run() {
       for (const x of d) console.log(`  ${x.kind} ${x.type} ${x.id} "${x.name}"${x.details.length ? `: ${x.details.join('; ')}` : ''}`)
       if (!d.length) console.log('  nothing changed')
       return
+    }
+    case 'run': {
+      const script = resolve(cwd, need('a JavaScript file'))
+      if (!existsSync(script)) throw new Error(`There is no file ${script}.`)
+      process.argv = [process.argv[0]!, script, ...process.argv.slice(4)]
+      return void import(pathToFileURL(script).href)
     }
     case 'rules': {
       const dir = join(ws.path(project()), '.claude/rules')

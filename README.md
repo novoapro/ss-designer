@@ -48,7 +48,7 @@ SS Designer translates a SoundSwitch project into readable, validated JSON, and 
 
     npm start
 
-Wait for `SS Designer is running at http://localhost:4170`, then open <http://localhost:4170> in your browser. Leave the Terminal (on Windows: PowerShell) window open while you work. Ctrl C stops the app; everything you saved stays.
+Wait for `SS Designer is running at http://localhost:4170`, then open <http://localhost:4170> in your browser. Leave the Terminal (on Windows: PowerShell) window open while you work. Ctrl C stops the app; everything you saved stays. To have it as a normal program instead, see [Desktop app](#desktop-app).
 
 **4. Open a project.** The first page lists the projects in `~/Music/SoundSwitch`, on Windows `Music\SoundSwitch` in your user folder. **Choose another folder** opens any other folder that ends in `.ssproj`. For your first try choose **A working copy**, so the original is never changed.
 
@@ -265,6 +265,21 @@ SoundSwitch stores only how far each motor is turned, in percent. The app works 
 
 This changes only the pictures and what an agent is told, and with it the new positions an agent makes. It never changes the positions you have.
 
+## Desktop app
+
+The same app in a window of its own, for a Mac and for Windows (experimental). Who uses it needs no Node.js, Git or Terminal: open the `.dmg` and drag SS Designer to Applications, or run the `.exe` on Windows. To make it from this folder:
+
+    npm install
+    npm run desktop:dist   # the installers for this computer, in apps/desktop/release
+    npm run desktop        # only the app itself, faster, to try it
+
+On GitHub, the **Desktop app** workflow makes both and keeps them with each run for 14 days.
+
+- **It is not signed**, so a downloaded copy is stopped the first time. On a Mac, open **System Settings > Privacy & Security** and press **Open Anyway**; on Windows press **More info**, then **Run anyway**. With a certificate in `CSC_LINK` and `CSC_KEY_PASSWORD` the installers are signed; for a Mac, Apple also has to notarize them.
+- **Its list of opened projects is its own**, in `~/Library/Application Support/SS Designer/data`, on Windows `%APPDATA%\SS Designer\data`. Projects you opened with `npm start` are not in it: open them once more. Their work is in the project and comes along.
+- **Projects remember where the app is**, for their `./ssd` command. If you use both, the one started last is used. After moving the app, start it once.
+- **Work with Claude** still needs [Claude Code](https://code.claude.com/docs), on Windows too.
+
 ## Layout
 
 | Folder | Purpose |
@@ -273,6 +288,7 @@ This changes only the pictures and what an agent is told, and with it the new po
 | `packages/model` | Readable schema, validation, translation, change sets |
 | `packages/cli` | `ssd` |
 | `apps/server`, `apps/web` | Local server and web app |
+| `apps/desktop` | The desktop app: starts that server and shows it in a window |
 | `skills` | `soundswitch-project` (how) and `light-designer` (what). The agent works only from the project as it is now, and creates the cues and positions a design needs. What a fixture can do comes from its AI Context, then the manual or DMX map you added, then the web; if none has it, the agent asks you and saves your answer there |
 | `rules` | Rules for agents, copied into every project |
 | `testkit` | Made-up SoundSwitch projects for the tests |
@@ -282,6 +298,7 @@ This changes only the pictures and what an agent is told, and with it the new po
     npm run typecheck
     npm test             # unit tests
     npm run test:e2e     # browser tests, need Google Chrome
+    npm run test:desktop # makes the desktop app and tests it
 
 No SoundSwitch project is needed. The tests write their own, with made-up venues, in `testkit/`: `showFiles()` has one venue, `tourFiles()` several with groups. They are written from the file format and not with the app's own code, so a mistake in that code does not hide itself.
 

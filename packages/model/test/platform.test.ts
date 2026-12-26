@@ -61,6 +61,8 @@ describe('the ssd files of a project', () => {
     const plain = batchFile('C:\\Apps\\100% light\\ss-designer'), accent = batchFile('C:\\Users\\José\\ssd')
     expect(plain).toContain('node "C:\\Apps\\100%% light\\ss-designer\\node_modules\\tsx\\dist\\cli.mjs"')
     expect([plain.includes('chcp'), accent.includes('chcp 65001 >nul\r\n'), /[^\r]\n/.test(plain)]).toEqual([false, true, false])
+    const app = batchFile('C:\\Apps\\100% light\\resources\\kit', true)
+    expect([app.includes('"C:\\Apps\\100%% light\\resources\\kit\\..\\..\\SS Designer.exe" "C:\\Apps\\100%% light\\resources\\kit\\cli.mjs" %*'), app.includes('set "ELECTRON_RUN_AS_NODE=1"\r\n'), app.includes('node "')]).toEqual([true, true, false])
     expect(shellScript("C:\\It's\\app", true)).toContain("exec 'C:/It'\\''s/app/ssd'")
   })
   it('are renewed when the app moved, and never replace a file of the user', () => {

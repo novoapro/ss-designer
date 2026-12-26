@@ -62,6 +62,9 @@ export function installKit(kit: string, dir: string): void {
   provide(kit, dir)
 }
 
+/** In the desktop app the command is one file in the kit, and the app itself runs it. Otherwise it is started from the source with Node.js. */
+export const isPackaged = (kit: string) => existsSync(join(kit, 'cli.mjs'))
+
 const MARK = 'Runs the SoundSwitch Designer command on this project. Made by the app.'
 /** For a Mac, and for Git Bash on Windows. */
 export const shellScript = (kit: string, windows = WINDOWS) => `#!/bin/sh\n# ${MARK}\nSSD_HERE=$(cd "$(dirname "$0")" && pwd) exec '${(windows ? `${kit.replaceAll('\\', '/')}/ssd` : join(kit, 'ssd')).replaceAll("'", "'\\''")}' "$@"\n`
@@ -69,8 +72,9 @@ export const shellScript = (kit: string, windows = WINDOWS) => `#!/bin/sh\n# ${M
  * For PowerShell and the Command Prompt. It starts the command itself, not the app's own ssd.cmd: "call" would read percent signs in a request twice.
  * The dot keeps the last backslash from ending up in front of a quote. A batch file is read in an old character set unless told otherwise.
  */
-export const batchFile = (kit: string) => {
-  const at = kit.replaceAll('%', '%%'), text = ['@echo off', `rem ${MARK}`, 'setlocal', ...(/[^\x20-\x7e]/.test(kit) ? ['chcp 65001 >nul'] : []), 'set "SSD_HERE=%~dp0."', 'set "INIT_CWD=%CD%"', `node "${at}\\node_modules\\tsx\\dist\\cli.mjs" "${at}\\packages\\cli\\src\\main.ts" %*`]
+export const batchFile = (kit: string, packaged = isPackaged(kit)) => {
+  const at = kit.replaceAll('%', '%%'), run = packaged ? ['set "ELECTRON_RUN_AS_NODE=1"', `"${at}\\..\\..\\SS Designer.exe" "${at}\\cli.mjs" %*`] : [`node "${at}\\node_modules\\tsx\\dist\\cli.mjs" "${at}\\packages\\cli\\src\\main.ts" %*`]
+  const text = ['@echo off', `rem ${MARK}`, 'setlocal', ...(/[^\x20-\x7e]/.test(kit) ? ['chcp 65001 >nul'] : []), 'set "SSD_HERE=%~dp0."', 'set "INIT_CWD=%CD%"', ...run]
   return `${text.join('\r\n')}\r\n`
 }
 /** Replaced when the app moved; a file of the user's own with this name stays. */

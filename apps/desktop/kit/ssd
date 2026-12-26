@@ -1,0 +1,6 @@
+#!/bin/sh
+# Runs the ssd command with the app itself, so Node.js is not needed. For a Mac, and for Git Bash on Windows.
+here=$(cd "$(dirname "$0")" && pwd)
+app="$here/../../MacOS/SS Designer"
+if [ ! -f "$app" ]; then app="$here/../../SS Designer.exe"; fi
+INIT_CWD=$(pwd) ELECTRON_RUN_AS_NODE=1 exec "$app" "$here/cli.mjs" "$@"

@@ -6,6 +6,8 @@ import { join, resolve } from 'node:path'
 /** Everything that differs between a Mac and Windows. The functions that take `windows` can be tested on either. */
 export const WINDOWS = process.platform === 'win32'
 export const TRASH = WINDOWS ? 'Recycle Bin' : 'Trash'
+/** Where the desktop app keeps its list of opened projects. An installed app must not write in its own folder. */
+export const APP_DATA = join(WINDOWS ? process.env.APPDATA ?? join(homedir(), 'AppData/Roaming') : join(homedir(), 'Library/Application Support'), 'SS Designer', 'data')
 
 /* ---- PowerShell ---- */
 

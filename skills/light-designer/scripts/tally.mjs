@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Counts what the room sees in one or more loops, so "restraint" is a number and not an opinion.
 //   ./ssd show <loop id> > /tmp/a.json
-//   node tally.mjs heads=fx-1,fx-2 washes=fx-3,fx-4 laser=fx-5 -- /tmp/a.json [/tmp/b.json ...]
+//   ./ssd run tally.mjs heads=fx-1,fx-2 washes=fx-3,fx-4 laser=fx-5 -- /tmp/a.json [/tmp/b.json ...]
 // Name every light once. Add "@gr-1" to a group whose lights follow a group track: heads=fx-1,fx-2@gr-1
 // Also finds movements that run during a change of position. The rest reads intensity only: it cannot see colour, movement, hits made by attribute cues, or a fixture that has no dimmer or whose program ignores it.
 import { readFileSync } from 'node:fs'
 
 const args = process.argv.slice(2), cut = args.indexOf('--')
-if (cut < 1 || cut === args.length - 1) { console.error('Usage: node tally.mjs heads=fx-1,fx-2 washes=fx-3 -- loop.json [more.json]'); process.exit(1) }
+if (cut < 1 || cut === args.length - 1) { console.error('Usage: ./ssd run tally.mjs heads=fx-1,fx-2 washes=fx-3 -- loop.json [more.json]'); process.exit(1) }
 const groups = args.slice(0, cut).map((a) => {
   const [name, rest = ''] = a.split('='), [ids, ...parents] = rest.split('@')
   if (!ids) { console.error(`"${a}" should look like heads=fx-1,fx-2`); process.exit(1) }

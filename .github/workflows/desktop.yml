@@ -1,0 +1,25 @@
+name: Desktop app
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run test:desktop
+      - run: npm run desktop:dist
+      - uses: actions/upload-artifact@v7
+        with: { name: 'SS-Designer-${{ matrix.os }}', path: "apps/desktop/release/SS-Designer-*.[de][mx][ge]", if-no-files-found: error, retention-days: 14 }
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with: { name: 'desktop-tests-${{ matrix.os }}', path: test-results/desktop, retention-days: 7 }

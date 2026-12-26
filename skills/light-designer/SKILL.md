@@ -316,7 +316,7 @@ Ask: **would the user want to let go of the button?**
 
 ```bash
 ./ssd show my-loop > "$TMPDIR/my-loop.json"
-node .claude/skills/light-designer/scripts/tally.mjs heads=fx-1,fx-2 washes=fx-3,fx-4 laser=fx-5 -- "$TMPDIR/my-loop.json"
+./ssd run .claude/skills/light-designer/scripts/tally.mjs heads=fx-1,fx-2 washes=fx-3,fx-4 laser=fx-5 -- "$TMPDIR/my-loop.json"
 ```
 
 In PowerShell, write `$env:TEMP` instead of `$TMPDIR`.
