@@ -4,7 +4,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { attributesOf } from '@ssd/codec'
-import { APP_DATA, aimAt, aimInRoom, contextOf, cueSheet, distance, directionText, eventCodes, findTarget, findVenue, fixtureId, forAgent, GENERAL, hasContextFor, groupsOf, guessType, headSetup, landsOn, memoryOf, modelContext, modelled, planText, SHOW, roomContext, roomText, poseOf, rangeText, InvalidError, isPackaged, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, meaningOf, modelKey, MOVEMENT_SHAPES, said, readFolder, readText, TRASH, venueOf, venuesOf, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
+import { APP_DATA, aimAt, aimInRoom, contextOf, cueSheet, distance, directionText, eventCodes, findTarget, findVenue, fixtureId, forAgent, GENERAL, hasContextFor, groupsOf, guessType, headSetup, landsOn, memoryOf, modelContext, modelled, planText, SHOW, roomContext, roomText, poseOf, rangeText, InvalidError, isPackaged, LOOP_SLOTS, LOOPS_PER_BANK, MANUALS, meaningOf, modelKey, MOVEMENT_SHAPES, said, readFolder, readText, TRASH, venueOf, venuesOf, WINDOWS, Workspace, writeFolder, type Changes, type Choice, type Issue, type Project } from '@ssd/model'
 
 const HELP = `ssd - work on SoundSwitch projects in readable form
 
@@ -108,7 +108,7 @@ function describe(p: Project, channels: Map<string, string>, folder: string): st
     out.push(`  ${key}  (${maker}${m?.model ? `, model ${m.model}` : ''})  ${of.map((f) => f.id).join(', ')}`)
     if (m?.context) out.push(`      AI Context: ${forAgent(p, modelContext(key))!.replaceAll('\n', '; ')}${marked(p, modelContext(key))}`)
     if (m?.dmxMap) out.push('      DMX map from the user:', ...m.dmxMap.trimEnd().split('\n').map((l) => `        | ${l}`))
-    if (m?.dmxMapFiles) out.push(`      pictures of the DMX map, from the user (open them): ${m.dmxMapFiles.map((f) => relative(cwd, join(folder, MANUALS, f))).join(', ')}`)
+    if (m?.dmxMapFiles) out.push(`      pictures of the DMX map, from the user (open them): ${m.dmxMapFiles.map((f) => relative(cwd, join(folder, MANUALS, f)).replaceAll(WINDOWS ? '\\' : '/', '/')).join(', ')}`)
     if (m?.manual) out.push(`      manual: ${m.manual}`)
     for (const [name, use] of Object.entries(m?.channels ?? {})) out.push(`      ${name} does: ${use.does}${use.ranges?.length ? `; ${use.ranges.map(rangeText).join(', ')}` : ''}`)
   }

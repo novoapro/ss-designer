@@ -358,8 +358,8 @@ export class RoomEngine {
     }
     blur(this.target, this.bloom[0]!, this.bloom[1]!, true); blur(this.bloom[1]!, this.bloom[2]!, this.bloom[3]!, false)
     draw(this.finalMaterial, null)
-    // A computer that cannot keep up gets a coarser picture instead of a jerky one.
-    if (dt > 0 && document.visibilityState === 'visible') { this.slow = real > 0.034 ? this.slow + 1 : Math.max(0, this.slow - 0.5); if (this.slow > 45 && this.quality > 0) { this.quality--; this.slow = 0; const b = this.canvas.getBoundingClientRect(); this.resize(b.width, b.height) } }
+    // A computer that cannot keep up gets a coarser picture instead of a jerky one, and soon when it is very slow: 45 pictures could take half a minute.
+    if (dt > 0 && document.visibilityState === 'visible') { this.slow = real > 0.034 ? this.slow + (real > 0.09 ? 6 : 1) : Math.max(0, this.slow - 0.5); if (this.slow > 45 && this.quality > 0) { this.quality--; this.slow = 0; const b = this.canvas.getBoundingClientRect(); this.resize(b.width, b.height) } }
     return true
   }
   dispose() {
