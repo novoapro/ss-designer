@@ -1,13 +1,14 @@
 import { bodyOf } from '../../../../packages/model/src/body.ts'
 import { placesIn } from '../../../../packages/model/src/playback.ts'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as RPointer, type ReactNode } from 'react'
-import type { Fixture, Project } from '../api'
+import type { Fixture, LookFixture, Project } from '../api'
 import { directionText, headSetup, motorSigns } from '../../../../packages/model/src/direction.ts'
 import { BulkBar, copyNames, useSelection } from '../bulk'
 import { Dialog } from '../dialog'
 import { AiContextField } from '../ai-context'
 import { BEAM } from '../live/show'
-import { fill, fixtureLabel, Icon, mayLose, Num, Page, useUnsaved, type Openable, type Save, type ScreenProps } from '../ui'
+import { InRoom, Lights } from '../lights'
+import { EditableText, fill, fixtureLabel, Icon, mayLose, Num, Page, useUnsaved, type Openable, type Save, type ScreenProps } from '../ui'
 import { eventCodes } from '../../../../packages/model/src/event-codes.ts'
 import { autoTone, KindMark, tone as toneStyle, ToneField } from '../marks'
 import { FixtureWidget, headPose, TopView } from '../widgets'
@@ -35,7 +36,7 @@ export async function create(project: Project, save: Save, tab: Kind, from?: Pos
   return next?.project.venue[tab].find((x) => x.name === name)?.id
 }
 
-/** The Positions and Attribute cues screens: the same frame around a different list and panel. */
+/** The Positions and Attribute cues screens: the same list in a different form. A position opens beside the list, a cue in an editor like that of a static look. */
 export function Cues({ project, whole, save, open, setOpen, tab }: ScreenProps & Openable & { tab: Kind }) {
   const { positions, attributeCues } = project.venue
   const cue = tab === 'attributeCues' ? attributeCues.find((c) => c.id === open) : undefined, position = tab === 'positions' ? positions.find((p) => p.id === open) : undefined
@@ -64,12 +65,12 @@ export function Cues({ project, whole, save, open, setOpen, tab }: ScreenProps &
   }
   const unused = visible.filter((id) => !uses.get(id))
   const search = <input type="search" placeholder="Find by name or AI Context" aria-label="Find by name or AI Context" value={find} onChange={(e) => setFind(e.target.value)} />
+  if (cue) return <CueEditor key={cue.id} whole={whole} project={project} save={save} cue={cue} onBack={() => setOpen()} copy={() => void add(cue)} />
   return (
     <Page title={tab === 'positions' ? 'Positions' : 'Attribute cues'} note={tab === 'positions' ? `${positions.length} places for the moving heads to point` : `${attributeCues.length} saved settings, such as gobos, patterns and smoke`} bulk={sel.active && <BulkBar sel={sel} what={tab === 'positions' ? 'position' : 'cue'} items={list} save={save} search={search} duplicate={duplicateAll} uses={usedBy} />}
       actions={<>{search}{unused.length > 0 && <button onClick={() => sel.set(unused, true)}>Select {unused.length} unused</button>}<button className="primary" onClick={() => void add()}><Icon name="plus" />{tab === 'positions' ? 'New position' : 'New cue'}</button></>}
-      side={position ? <PositionPanel key={position.id} onDraft={setDraft} whole={whole} project={project} save={save} position={position} close={() => setOpen()} copy={() => void add(position)} />
-        : cue ? <CuePanel key={cue.id} whole={whole} project={project} save={save} cue={cue} close={() => setOpen()} copy={() => void add(cue)} />
-          : <p className="hint">{tab === 'positions' ? 'Choose a position to change where the heads point, or to say what it is for.' : 'Choose a cue to change what it sets, or to say what it is for.'} AI Context helps an agent pick the right one.</p>}>
+      side={tab === 'positions' && (position ? <PositionPanel key={position.id} onDraft={setDraft} whole={whole} project={project} save={save} position={position} close={() => setOpen()} copy={() => void add(position)} />
+        : <p className="hint">Choose a position to change where the heads point, or to say what it is for. AI Context helps an agent pick the right one.</p>)}>
       {!list.length && <p className="muted">{tab === 'positions' ? 'There are no positions. Create one to aim the moving heads.' : 'There are no attribute cues. Create one to use gobos, patterns or smoke.'}</p>}
       {tab === 'positions' ? <div className="tiles">{positions.filter((p) => hit(p.name, project.context.positions[p.id], p.id)).map((p) => (
         <div key={p.id} data-flip={p.id} className={`pickable ${sel.has(p.id) ? 'picked' : ''}`}>{sel.box(p.id, p.name)}<button className="tile" aria-pressed={open === p.id} onClick={(e) => sel.press(e, p.id, () => setOpen(p.id))}>
@@ -78,11 +79,25 @@ export function Cues({ project, whole, save, open, setOpen, tab }: ScreenProps &
         </button></div>
       ))}</div> : [...groups].map(([name, list]) => (
         <section key={name} className="rows" aria-label={name}><h2>{sel.group(list.map((c) => c.id), name)}{name}</h2>{list.map((c) => (
-          <div key={c.id} data-flip={c.id} className={`pickable ${sel.has(c.id) ? 'picked' : ''}`}>{sel.box(c.id, c.name)}<button className="line" aria-pressed={open === c.id} onClick={(e) => sel.press(e, c.id, () => setOpen(c.id))}><b><KindMark kind="cues" style={toneStyle(project, 'cues', c.id)} />{c.name.includes(' - ') ? c.name.split(' - ').slice(1).join(' - ').trim() : c.name}<code className="code" aria-hidden title="Its code on the timeline">{codes.get(c.id)}</code></b><span className="note">{project.context.attributeCues[c.id] ?? ''}</span><code>{summary(project, c) || (c.settings.length ? 'Sets nothing in this venue' : 'Sets nothing')}</code>{count(c.id)}</button></div>
+          <div key={c.id} data-flip={c.id} className={`pickable ${sel.has(c.id) ? 'picked' : ''}`}>{sel.box(c.id, c.name)}<button className="line" onClick={(e) => sel.press(e, c.id, () => setOpen(c.id))}><b><KindMark kind="cues" style={toneStyle(project, 'cues', c.id)} /><span data-morph={c.id}>{c.name.includes(' - ') ? c.name.split(' - ').slice(1).join(' - ').trim() : c.name}</span><code className="code" aria-hidden title="Its code on the timeline">{codes.get(c.id)}</code></b><span className="note">{project.context.attributeCues[c.id] ?? ''}</span><code>{summary(project, c) || (c.settings.length ? 'Sets nothing in this venue' : 'Sets nothing')}</code>{count(c.id)}</button></div>
         ))}</section>
       ))}
     </Page>
   )
+}
+
+const inUse = (n: number) => `${n} loop${n > 1 ? 's' : ''} or look${n > 1 ? 's' : ''}`
+/** Asks before deleting, and what should take its place where it is used. */
+function RemoveDialog({ project, whole, save, kind, item, cancel, done }: { project: Project; whole: Project; save: Save; kind: Kind; item: Position | Cue; cancel: () => void; done: () => void }) {
+  const uses = usesOf(whole, item.id), [to, setTo] = useState('')
+  const remove = async () => { cancel(); if (await save({ ...(uses.length ? { replace: { [item.id]: to || null } } : {}), delete: [item.id] })) done() }
+  return <Dialog title={`Delete ${item.name}?`} danger onCancel={cancel} onSubmit={() => void remove()} actions={<button className="danger">{uses.length && to ? 'Replace and delete' : 'Delete'}</button>}>
+    {uses.length > 0 ? <><p>It is used in {inUse(uses.length)}.</p><label className="field"><span>Replace with</span><select value={to} onChange={(e) => setTo(e.target.value)}><option value="">Nothing, remove those events</option>{project.venue[kind].filter((x) => x.id !== item.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label></> : <p>Nothing uses this {kind === 'positions' ? 'position' : 'cue'}. You can undo it.</p>}
+  </Dialog>
+}
+function UsedIn({ whole, id }: { whole: Project; id: string }) {
+  const uses = usesOf(whole, id)
+  return uses.length ? <details><summary>Used in {inUse(uses.length)}</summary><ul className="links">{uses.map((u) => <li key={u.id}><a href={`${location.hash.split('/')[0]}/${u.tab}/${u.id}`}>{u.name}</a></li>)}</ul></details> : null
 }
 
 /** Shared frame: name, context, uses, copy, delete with replacement, save. */
@@ -90,21 +105,18 @@ function Panel({ project, whole, save, kind, item, name, context, shade, setName
   project: Project; whole: Project; save: Save; kind: Kind; item: Position | Cue; name: string; context: string; shade: string | undefined; setName: (v: string) => void; setContext: (v: string) => void; setShade: (v: string | undefined) => void
   dirty: boolean; onSave: () => void; close: () => void; copy: () => void; onDirty?: OnDirty | undefined; children: ReactNode
 }) {
-  const uses = usesOf(whole, item.id), what = kind === 'positions' ? 'position' : 'cue', [removing, setRemoving] = useState(false), [to, setTo] = useState('')
+  const uses = usesOf(whole, item.id), what = kind === 'positions' ? 'position' : 'cue', [removing, setRemoving] = useState(false)
   useUnsaved(dirty)
   useEffect(() => { if (dirty && onDirty) { onDirty(item.id); return () => onDirty(undefined) } }, [dirty, onDirty, item.id])
-  const remove = async () => { setRemoving(false); if (await save({ ...(uses.length ? { replace: { [item.id]: to || null } } : {}), delete: [item.id] })) close() }
   return (
     <section className="panel" aria-label={item.name}>
       <header><div className="row"><h2>{kind === 'positions' ? 'Position' : 'Attribute cue'}</h2><span className="code" title="Its code on the timeline" style={toneStyle(project, kind === 'positions' ? 'positions' : 'cues', item.id)}>{eventCodes(project.venue).get(item.id)}</span></div><div className="row"><button className="icon-button" aria-label={`Duplicate ${what}`} title={dirty ? 'Save first' : 'Duplicate'} disabled={dirty} onClick={copy}><Icon name="copy" /></button><button className="icon-button danger" aria-label={`Delete ${what}`} title="Delete" onClick={() => setRemoving(true)}><Icon name="trash" /></button><button className="icon-button" aria-label="Close" onClick={close}><Icon name="close" /></button></div></header>
-      {removing && <Dialog title={`Delete ${item.name}?`} danger onCancel={() => setRemoving(false)} onSubmit={() => void remove()} actions={<button className="danger">{uses.length && to ? 'Replace and delete' : 'Delete'}</button>}>
-        {uses.length > 0 ? <><p>It is used in {uses.length} loop{uses.length > 1 ? 's' : ''} or look{uses.length > 1 ? 's' : ''}.</p><label className="field"><span>Replace with</span><select value={to} onChange={(e) => setTo(e.target.value)}><option value="">Nothing, remove those events</option>{project.venue[kind].filter((x) => x.id !== item.id).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label></> : <p>Nothing uses this {what}. You can undo it.</p>}
-      </Dialog>}
+      {removing && <RemoveDialog {...{ project, whole, save, kind, item }} cancel={() => setRemoving(false)} done={close} />}
       <label className="field"><span>Name</span><input value={name} maxLength={64} onChange={(e) => setName(e.target.value)} /></label>
       <AiContextField about={item.id} value={context} placeholder={kind === 'positions' ? 'Both beams cross over the dance floor. Good for a chorus.' : 'Star shapes on the ceiling. Good for slow songs.'} onChange={setContext} />
       <ToneField value={shade} auto={autoTone(project, kind === 'positions' ? 'positions' : 'cues', item.id)} onChange={setShade} />
       {children}
-      {uses.length > 0 && <details><summary>Used in {uses.length} loop{uses.length > 1 ? 's' : ''} or look{uses.length > 1 ? 's' : ''}</summary><ul className="links">{uses.map((u) => <li key={u.id}><a href={`${location.hash.split('/')[0]}/${u.tab}/${u.id}`}>{u.name}</a></li>)}</ul></details>}
+      <UsedIn whole={whole} id={item.id} />
       <footer><button className="primary" disabled={!dirty || !name.trim()} onClick={onSave}>Save {what}</button>{dirty && uses.length > 0 && <small>Changes every loop and look that uses it.</small>}</footer>
     </section>
   )
@@ -185,22 +197,54 @@ function PositionPanel({ project, whole, save, position, close, copy, onDirty, o
   )
 }
 
-function CuePanel({ project, whole, save, cue, close, copy, onDirty }: PanelProps & { cue: Cue }) {
+/** The edits to a cue that are not saved yet, and how to save them. */
+function useCue(project: Project, cue: Cue) {
   const old = project.context.attributeCues[cue.id] ?? '', was = project.context.eventColours?.[cue.id], [shade, setShade] = useState(was)
   const [name, setName] = useState(cue.name), [context, setContext] = useState(old), [settings, setSettings] = useState(cue.settings)
+  const order = (l: Cue['settings']) => l.map((s) => `${s.fixture} ${s.attribute} ${s.value}`).sort().join('|'), edited = order(settings) !== order(cue.settings)
+  return {
+    name, setName, context, setContext, shade, setShade, settings, setSettings, dirty: edited || name !== cue.name || context !== old || shade !== was,
+    changes: { attributeCues: [{ id: cue.id, name: name.trim(), ...(edited ? { settings } : {}), ...(context !== old ? { context } : {}), ...(shade !== was ? { colour: shade ?? null } : {}) }] },
+  }
+}
+
+/** The cue on a screen of its own, laid out as the editor of a static look. */
+function CueEditor({ project, whole, save, cue, onBack, copy }: { project: Project; whole: Project; save: Save; cue: Cue; onBack: () => void; copy: () => void }) {
+  const { name, setName, context, setContext, shade, setShade, settings, setSettings, dirty, changes } = useCue(project, cue), [removing, setRemoving] = useState(false), uses = usesOf(whole, cue.id).length
+  useUnsaved(dirty)
+  const on = (list: Cue['settings'], fixture: string): LookFixture => { const mine = list.filter((s) => s.fixture === fixture); return { fixture, ...(mine.length ? { attributes: Object.fromEntries(mine.map((s) => [s.attribute, s.value])) } : {}) } }
+  // Values for the lights of other venues are not on the screen, and stay in `settings` as they are.
+  const values = useMemo(() => project.venue.fixtures.map((f) => on(settings, f.id)).filter((v) => v.attributes), [project, settings])
+  const change = (ids: string[], edit: (old: LookFixture) => LookFixture) => setSettings((list) => [...list.filter((s) => !ids.includes(s.fixture)), ...ids.flatMap((fixture) => Object.entries(edit(on(list, fixture)).attributes ?? {}).map(([attribute, value]) => ({ fixture, attribute, value })))])
+  return (
+    <main className="view">
+      <header className="toolbar"><button className="icon-button" aria-label="Back to attribute cues" onClick={onBack}><Icon name="back" /></button><h1 data-morph={cue.id}><EditableText label="cue" value={name} onSave={setName} /></h1><span className="code" title="Its code on the timeline" style={toneStyle(project, 'cues', cue.id)}>{eventCodes(project.venue).get(cue.id)}</span>{dirty && <span className="tag">Not saved</span>}<span className="grow" />
+        <button className="icon-button" aria-label="Duplicate cue" title={dirty ? 'Save first' : 'Duplicate'} disabled={dirty} onClick={copy}><Icon name="copy" /></button><button className="icon-button danger" aria-label="Delete cue" title="Delete" onClick={() => setRemoving(true)}><Icon name="trash" /></button>
+        <button className="primary" disabled={!dirty} onClick={async () => { if (await save(changes)) onBack() }}>Save</button></header>
+      {removing && <RemoveDialog {...{ project, whole, save }} kind="attributeCues" item={cue} cancel={() => setRemoving(false)} done={onBack} />}
+      <div className="body"><p className="muted lead">Tick what this cue should set. Everything else keeps running.{uses > 0 && ` Saving changes it in ${inUse(uses)}.`}</p>
+        <div className="cue-about"><AiContextField about={cue.id} value={context} placeholder="Star shapes on the ceiling. Good for slow songs." onChange={setContext} /><div><ToneField value={shade} auto={autoTone(project, 'cues', cue.id)} onChange={setShade} /><UsedIn whole={whole} id={cue.id} /></div></div>
+        <InRoom project={project} kind="cue" values={values} />
+        <Lights project={project} kind="cue" values={values} change={change} except={cue.id} />
+        <p className="muted lead">Values are raw DMX, 0 to 255. The fixture's manual says what each number does.</p></div>
+    </main>
+  )
+}
+
+/** The cue in the narrow panel beside the timeline. */
+function CuePanel({ project, whole, save, cue, close, copy, onDirty }: PanelProps & { cue: Cue }) {
+  const { name, setName, context, setContext, shade, setShade, settings, setSettings, dirty, changes } = useCue(project, cue)
   const able = project.venue.fixtures.filter((f) => f.attributes.length)
   const same = (a: Fixture, b: Fixture) => { const of = (f: Fixture) => settings.filter((s) => s.fixture === f.id).map((s) => `${s.attribute}=${s.value}`).sort().join(); return of(a) === of(b) }
   // Matching fixtures that are set alike are edited as one; that is how cues are nearly always made.
   const [apart, setApart] = useState<string[]>(() => [...new Set(able.map((f) => f.profile))].filter((p) => { const g = able.filter((f) => f.profile === p); return g.some((f) => !same(f, g[0]!)) }))
   const units = [...new Set(able.map((f) => f.profile))].flatMap((p) => { const g = able.filter((f) => f.profile === p); return apart.includes(p) ? g.map((f) => [f]) : [g] })
   const put = (unit: Fixture[], attribute: string, value: number | undefined) => setSettings([...settings.filter((s) => !(s.attribute === attribute && unit.some((f) => f.id === s.fixture))), ...(value === undefined ? [] : unit.map((f) => ({ fixture: f.id, attribute, value })))])
-  const key = (f: Fixture) => `${f.id}`, order = (l: Cue['settings']) => l.map((s) => `${s.fixture} ${s.attribute} ${s.value}`).sort().join('|')
-  const edited = order(settings) !== order(cue.settings), active = (u: Fixture[]) => settings.some((s) => s.fixture === u[0]!.id)
+  const key = (f: Fixture) => `${f.id}`, active = (u: Fixture[]) => settings.some((s) => s.fixture === u[0]!.id)
   const label = (u: Fixture[]) => fixtureLabel(u[0]!, project.context) + (u.length > 1 ? ` ×${u.length}` : ` (DMX ${u[0]!.dmx.start})`)
   const free = (u: Fixture[]) => u[0]!.attributes.filter((a) => !settings.some((s) => s.fixture === u[0]!.id && s.attribute === a.name))
   return (
-    <Panel {...{ project, whole, save, close, copy, onDirty, name, context, shade, setName, setContext, setShade }} kind="attributeCues" item={cue} dirty={edited || name !== cue.name || context !== old || shade !== was}
-      onSave={() => void save({ attributeCues: [{ id: cue.id, name: name.trim(), ...(edited ? { settings } : {}), ...(context !== old ? { context } : {}), ...(shade !== was ? { colour: shade ?? null } : {}) }] })}>
+    <Panel {...{ project, whole, save, close, copy, onDirty, name, context, shade, setName, setContext, setShade }} kind="attributeCues" item={cue} dirty={dirty} onSave={() => void save(changes)}>
       <h3>What it sets</h3>
       {units.filter(active).map((u) => (
         <fieldset key={key(u[0]!)}><legend>{label(u)}{able.filter((f) => f.profile === u[0]!.profile).length > 1 && <button className="plain link" onClick={() => setApart(apart.includes(u[0]!.profile) ? apart.filter((p) => p !== u[0]!.profile) : [...apart, u[0]!.profile])}>{apart.includes(u[0]!.profile) ? 'Edit as one' : 'Edit separately'}</button>}</legend>

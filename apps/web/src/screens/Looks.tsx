@@ -1,19 +1,14 @@
-import { useMemo, useState, type DragEvent } from 'react'
+import { useState, type DragEvent } from 'react'
 import { seen } from '../../../../packages/model/src/extra.ts'
-import { takesColour } from '../../../../packages/model/src/rig.ts'
 import { withContext } from '../../../../packages/model/src/context.ts'
 import { AiContextField } from '../ai-context'
 import { AboutDialog } from '../about'
 import { slug, type LookFixture, type StaticLook } from '../api'
-import { Colour, dmxRange, EditableText, fixtureLabel, Icon, InGroup, Menu, partsOf, Page, Slider, Num, useUnsaved, type Openable, type ScreenProps } from '../ui'
+import { EditableText, Icon, Menu, Page, useUnsaved, type Openable, type ScreenProps } from '../ui'
 import { ButtonColourDialog, PadColour, type Shown } from '../button-colour'
 import { BulkBar, copyNames, useSelection } from '../bulk'
 import { BANKS, BankBar, Pads, PER_BANK, SwitchDialog, useBank } from '../pads'
-import { bodyOf } from '../../../../packages/model/src/body.ts'
-import { DARK, withLook } from '../../../../packages/model/src/simulate.ts'
-import { roomOf } from '../../../../packages/model/src/room.ts'
-import RoomView, { type Source } from '../live/RoomView'
-import { FixtureWidget, glowOf, typeOf } from '../widgets'
+import { InRoom, Lights } from '../lights'
 
 const MODES = [['toggle', 'Toggle', 'Press for on, press again for off'], ['press', 'Press', 'On only while held']] as const
 
@@ -86,49 +81,21 @@ export function Looks({ project, whole, buttons, modes, save, open, setOpen }: S
 }
 
 function LookEditor({ project, save, look, onBack }: Omit<ScreenProps, 'whole'> & { look: StaticLook; onBack: () => void }) {
-  const [draft, setDraft] = useState(look), [about, setAbout] = useState(false), [deep, setDeep] = useState(false)
-  const { venue, context } = project, dirty = draft !== look
+  const [draft, setDraft] = useState(look), [about, setAbout] = useState(false)
+  const dirty = draft !== look
   useUnsaved(dirty)
-  const set = (id: string, part: { [K in keyof LookFixture]?: LookFixture[K] | undefined }) => {
-    const old = draft.fixtures.find((f) => f.fixture === id) ?? { fixture: id }
-    const next = Object.fromEntries(Object.entries({ ...old, ...part }).filter(([, v]) => v !== undefined)) as LookFixture
-    setDraft({ ...draft, fixtures: [...draft.fixtures.filter((f) => f.fixture !== id), ...(Object.keys(next).length > 1 ? [next] : [])] })
-  }
+  const change = (ids: string[], edit: (old: LookFixture) => LookFixture) => setDraft((d) => {
+    const next = ids.map((id) => edit(d.fixtures.find((f) => f.fixture === id) ?? { fixture: id })).filter((f) => Object.keys(f).length > 1)
+    return { ...d, fixtures: [...d.fixtures.filter((f) => !ids.includes(f.fixture)), ...next] }
+  })
   return (
     <main className="view">
       <header className="toolbar"><button className="icon-button" aria-label="Back to static looks" onClick={onBack}><Icon name="back" /></button><h1 data-morph={look.id}><EditableText label="look" value={draft.name} onSave={(name) => setDraft({ ...draft, name })} /></h1><button className="icon-button" aria-label="Edit name and AI Context" title="Name and AI Context" onClick={() => setAbout(true)}><Icon name="edit" /></button>{about && <AboutDialog what="look" id={draft.id} ok="Use it" name={draft.name} context={draft.about?.context ?? ''} close={() => setAbout(false)} onSave={(name, context) => setDraft({ ...draft, name, ...withContext(draft.about, context) })} />}{dirty && <span className="tag">Not saved</span>}<span className="grow" />
         <button className="primary" disabled={!dirty} onClick={async () => { if (await save({ staticLooks: [{ ...draft, ...withContext(draft.about, draft.about?.context ?? '') }] })) onBack() }}>Save</button></header>
       <div className="body"><p className="muted lead">Tick what this look should control. Everything else keeps running.</p>
       <div className="look-context"><AiContextField about={draft.id} value={draft.about?.context ?? ''} placeholder="Warm light for speeches. Faces stay visible, nothing moves." onChange={(context) => setDraft({ ...draft, ...withContext(draft.about, context) })} /></div>
-      <details className="look-room" onToggle={(e) => setDeep(e.currentTarget.open)}><summary>See it in the room</summary>{deep && <LookRoom project={project} look={draft} />}</details>
-      <div className="cards">{venue.fixtures.map((f) => {
-        const v = draft.fixtures.find((x) => x.fixture === f.id), c = f.capabilities, name = fixtureLabel(f, context)
-        const toggle = <K extends keyof LookFixture>(key: K, text: string, initial: NonNullable<LookFixture[K]>) => <label className="check"><input type="checkbox" aria-label={`${name} ${text}`} checked={v?.[key] !== undefined} onChange={(e) => set(f.id, { [key]: e.target.checked ? initial : undefined })} />{text}</label>
-        return (
-          <article className={`card ${v ? 'used' : ''}`} key={f.id}>
-            <header className="row between"><h2>{name}</h2><small>DMX {dmxRange(f)}</small></header>
-            <InGroup project={project} id={f.id} />
-            <div className="showcase"><FixtureWidget type={typeOf(f, context)} body={bodyOf(f, context)} glow={glowOf(project, f, withLook(project, DARK, v))} /></div>
-            {c.dimmer && <>{toggle('intensity', 'Intensity', 100)}{v?.intensity !== undefined && <Slider label="Level" value={v.intensity} onChange={(intensity) => set(f.id, { intensity })} />}</>}
-            {takesColour(f) && <><label className="check"><input type="checkbox" aria-label={`${name} Colour`} checked={v?.colour !== undefined} onChange={(e) => set(f.id, { colour: !e.target.checked ? undefined : c.colour === 'none' ? '#000000' : '#FFFFFF', colourExtra: e.target.checked && c.colour === 'none' ? { [f.colourExtras![0]!.part]: 255 } : undefined })} />Colour</label>
-              {v?.colour && <Colour label={`${name} colour`} value={v.colour} extra={v.colourExtra} parts={partsOf(project, [f])} rgb={c.colour !== 'none'} fixture={f} onChange={(colour, colourExtra) => set(f.id, { colour, colourExtra })} />}</>}
-            {c.strobe && <>{toggle('strobe', 'Strobe', 50)}{v?.strobe !== undefined && <Slider label="Speed" value={v.strobe} onChange={(strobe) => set(f.id, { strobe })} />}</>}
-            {c.position && venue.positions.length > 0 && <>{toggle('position', 'Position', venue.positions[0]!.id)}{v?.position && <select aria-label={`${name} aim`} value={v.position} onChange={(e) => set(f.id, { position: e.target.value })}>{venue.positions.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}</>}
-            {f.attributes.length > 0 && <details open={!!v?.attributes}><summary>Other attributes (0 to 255)</summary>{f.attributes.map((a) => {
-              const value = v?.attributes?.[a.name]
-              const put = (x: number | undefined) => { const { [a.name]: _o, ...rest } = v?.attributes ?? {}; const next = x === undefined ? rest : { ...rest, [a.name]: Math.round(x) }; set(f.id, { attributes: Object.keys(next).length ? next : undefined }) }
-              return <div key={a.name}><label className="check"><input type="checkbox" checked={value !== undefined} onChange={(e) => put(e.target.checked ? 0 : undefined)} />{a.name}</label>{value !== undefined && <Num label={`${a.name} value`} value={value} min={0} max={255} onChange={put} />}</div>
-            })}</details>}
-          </article>
-        )
-      })}</div></div>
+      <InRoom project={project} kind="look" values={draft.fixtures} />
+      <Lights project={project} kind="look" values={draft.fixtures} change={change} /></div>
     </main>
   )
-}
-
-/** The look alone, with nothing under it. */
-function LookRoom({ project, look }: { project: ScreenProps['project']; look: StaticLook }) {
-  const room = useMemo(() => roomOf(project.context, project.venue.id, project.venue.fixtures), [project])
-  const source = useMemo<Source>(() => ({ running: () => true, at: () => performance.now() / 1000, beat: () => 0, signal: (f) => withLook(project, DARK, look.fixtures.find((x) => x.fixture === f.id)), subscribe: () => () => {} }), [project, look])
-  return <div className="room-box"><RoomView project={project} room={room} source={source} label="The look in your room" /></div>
 }

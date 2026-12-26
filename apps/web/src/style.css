@@ -157,7 +157,10 @@ fieldset { border: 1px solid var(--line); border-radius: 12px; padding: 6px 12px
 /* AI Context, with the memory an agent made of it. */
 .ai-context > label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px } .memory { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #ffffff07; font-size: 12.5px } .memory .row { flex-wrap: wrap } .memory button { min-height: 26px; padding: 2px 10px; font-size: 12px } .memory-text { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; color: var(--muted) }
 .ai-context + button { margin-top: 14px } .told { margin-top: 12px } .told pre { max-height: 320px; overflow: auto; font: 11px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted) }
-.look-context { max-width: 640px; margin: 0 0 18px }
+.look-context { max-width: 640px; margin: 0 0 18px } .cue-about { display: grid; grid-template-columns: minmax(0, 640px) minmax(220px, 380px); gap: 0 28px; align-items: start; margin: 0 0 18px }
+/* The lights of a look or cue, and which are changed together. */
+.together { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; margin: 0 0 12px; color: var(--muted) } .together .check { color: var(--text) } .together .check small { display: inline } .card.picked { border-color: var(--accent); background: linear-gradient(#ffb84a0d, #ffb84a0d), var(--panel) } .card header .row { flex: none } .card .reach { color: var(--accent); font-size: 12px; margin: 0 0 4px }
+.slider.raw { padding-bottom: 6px } .slider.raw .field { margin-top: 0 } .slider.raw .field > span { display: none } .slider.raw small { grid-column: 1 / -1; margin-top: -6px }
 .details { --side: var(--panel); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line) } .details > .panel { padding: 12px 14px 16px } .details > .panel > footer { margin: 18px -14px -16px; padding: 12px 14px }
 .hints { display: flex; align-items: center; gap: 18px; min-height: 32px; padding: 0 18px; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden } .hints kbd { margin-right: 7px } .hints b { color: var(--accent); animation: rise .25s var(--ease) }
 .json { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px } .json textarea { flex: 1; font: 12px/1.5 var(--mono); resize: none }
@@ -263,7 +266,7 @@ dialog:not(.jump-box) > * { padding: 22px 24px } dialog h2 { font-size: 17px; le
 @media (max-width: 1240px) { .transport { flex-wrap: wrap } }
 @media (max-width: 700px) { .live-stage { height: 62vh } .live-views { flex-wrap: wrap } }
 .stage.deep { padding: 0; height: min(400px, 44vh); overflow: hidden } .stage.deep .clock { position: absolute; right: 14px; top: 12px; width: auto; padding: 8px 12px; border-radius: 10px; background: #0c0e13b0; pointer-events: none }
-.look-room { max-width: 900px } .look-room > .room-box { height: 380px; margin: 0 14px 14px; border-radius: 10px; overflow: hidden }
+.in-room { max-width: 1200px; margin: 0 auto 18px } .in-room > summary { margin-bottom: 0 } .in-room > .room-box { height: clamp(380px, 52vh, 620px); margin: 0 14px 14px; border-radius: 10px; overflow: hidden }
 .describe-open { width: 100%; justify-content: center; margin-top: 10px }
 
 /* ---- Describing a model ---- */
@@ -272,7 +275,7 @@ dialog:not(.jump-box) > * { padding: 22px 24px } dialog h2 { font-size: 17px; le
 .channel { border-top: 1px solid var(--line); padding: 10px 0 } .channel select { flex: 1; min-width: 0 } .channel > .row + .row { margin-top: 6px } .channel > .row > button { flex: none }
 .ranges { margin-top: 10px; display: grid; gap: 8px } .range { display: grid; grid-template-columns: 62px 62px minmax(0, 1fr) 26px 32px; gap: 6px; align-items: center; padding: 8px; border-radius: 10px; background: #ffffff07 } .range .field { margin: 0 } .range .field > span:first-child { display: none } .range input[type=number] { padding: 6px 8px } .gobo { width: 26px; height: 26px; border-radius: 50% }
 .range .more { grid-column: 1 / -1; display: grid; gap: 6px } .range .more > input { width: 100% } .ramp { display: grid; grid-template-columns: 62px 62px 1fr; gap: 6px; align-items: center }
-@media (max-width: 860px) { .describe { grid-template-columns: 1fr } }
+@media (max-width: 860px) { .describe, .cue-about { grid-template-columns: 1fr } }
 .strobing { opacity: .9 }
 /* Lights on a truss or T-stand */
 .held li { display: flex; align-items: center; border-radius: 8px; cursor: grab } .held li.dragging { opacity: .4 } .held .plain { flex: 1; min-width: 0 } .held .icon-button { flex: none; width: 28px; min-height: 28px; padding: 0 }

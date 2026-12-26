@@ -166,8 +166,8 @@ function App() {
       here = location.href
       const next = readHash(), old = now.current
       now.current = next
-      const editors = next.tab === 'autoloops' || next.tab === 'looks', same = next.id === old.id && next.tab === old.tab
-      // Positions and cues open beside their list, so only the panel moves.
+      const editors = next.tab === 'autoloops' || next.tab === 'looks' || next.tab === 'cues', same = next.id === old.id && next.tab === old.tab
+      // Positions open beside their list, so only the panel moves.
       if (same && !editors) { pulse('panel'); setAt(next) }
       else travel(same || !next.id || !old.id ? ((same ? next.item : next.id) ? 'in' : 'out') : 'tab', same ? next.item ?? old.item : undefined, () => setAt(next))
     }

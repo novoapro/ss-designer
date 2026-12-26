@@ -12,6 +12,9 @@ export const venueOf = (v: Rig, item: { venue?: string | undefined }): VenueName
 /** By its id or its name. */
 export const findVenue = (v: Rig, ref: string) => venuesOf(v).find((x) => x.id === ref) ?? venuesOf(v).find((x) => x.name.trim().toLowerCase() === ref.trim().toLowerCase())
 
+/** Whether two lights are the same kind of light, in the same mode, so what is set on one means the same on the other. Parts of one light differ in what they can do. */
+export const alike = (a: Fixture, b: Fixture) => { const kind = (f: Fixture) => JSON.stringify([f.manufacturer, f.profile, f.dmx.channels, f.capabilities, f.wheelColours, f.colourExtras?.map((x) => x.part), f.attributes.map((x) => x.name)]); return a === b || kind(a) === kind(b) }
+
 /** The lights in a group, also those in groups inside it. */
 export function membersOf(v: Rig, group: FixtureGroup, seen = new Set<string>()): Fixture[] {
   if (seen.has(group.id)) return []

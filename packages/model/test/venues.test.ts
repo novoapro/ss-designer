@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { BUTTON_FILES, readAutoloop, readVenueButtons, readVenues, sameBytes } from '@ssd/codec'
+import { alike } from '../src/rig.ts'
+import type { Fixture } from '../src/schema.ts'
 import { readTranslated, translatedOnly } from '../src/linked.ts'
 import { cueSheet, diffProjects, fixtureChanges, groupsOf, inVenue, applyChanges, shownIn, treeOf, InvalidError, lightAt, membersOf, mergeProjects, packExtra, readSource, seen, unpackExtra, translateFor, Workspace, writeFolder, writeProject, type Changes, type Project } from './helpers.ts'
 import { BAR, CLUB, EMPTY_VENUE, showFiles, tourFiles, writeFiles } from '../../../testkit/show.ts'
@@ -18,6 +20,10 @@ const [centre, wall] = base.venue.positions.map((p) => p.id) as [string, string]
 const issues = (ws: Workspace, id: string, c: Changes) => { try { ws.apply(id, c) } catch (e) { if (e instanceof InvalidError) return e.issues.map((i) => i.message).join('\n'); throw e } throw new Error('expected a rejection') }
 
 describe('reading', () => {
+  it('knows which lights are the same kind: same model and mode, and the same part of a light', () => {
+    const [front, left, right, spot, mover, par] = base.venue.fixtures as [Fixture, Fixture, Fixture, Fixture, Fixture, Fixture]
+    expect([alike(left, right), alike(front, left), alike(left, spot), alike(mover, par), alike(mover, mover)]).toEqual([true, false, false, false, true])
+  })
   it('shows every venue in one project, the one with lights first', () => {
     expect(base.venue.venues).toEqual([{ id: CLUB, name: 'Club', lookSlots: 128 }, { id: EMPTY_VENUE, name: 'Blank Venue', lookSlots: 128, tag: '00b1' }, { id: BAR, name: 'Bar', lookSlots: 128, tag }])
     expect(base.venue.fixtures.map((f) => [f.id, f.name, f.venue, f.controlGroup])).toEqual([['fx-10', 'Par front', CLUB, 1], ['fx-11', 'Par left', CLUB, 2], ['fx-12', 'Par right', CLUB, undefined], ['fx-13', 'Spot', CLUB, undefined], [`fx-${tag}-11`, 'Mover', BAR, undefined], [`fx-${tag}-12`, 'Par', BAR, undefined], [`fx-${tag}-13`, 'MASTER', BAR, undefined]])

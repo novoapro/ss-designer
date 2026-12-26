@@ -339,14 +339,19 @@ test('positions and cues: create, edit, describe, replace and delete', async ({ 
   await expect(page.locator('.tiles')).toHaveCount(0)
   await page.getByRole('button', { name: /Gobo Star/ }).click()
   await page.getByLabel('AI Context', { exact: true }).fill('Stars on the ceiling')
-  await page.getByLabel('MNP 120W ×2 Gobo', { exact: true }).fill('90')
-  await page.getByLabel('Add to MNP 120W ×2').selectOption('Prism')
+  const heads = page.getByRole('article', { name: /^MNP 120W/ })
+  await expect(heads).toHaveCount(2)
+  await page.getByRole('group', { name: 'Change lights together' }).getByRole('checkbox', { name: /120W/ }).check()
+  await expect(heads.first()).toContainText('Changes go to 2 lights')
+  await heads.first().getByLabel('MNP 120W Gobo value').fill('90')
+  await heads.first().getByRole('checkbox', { name: 'MNP 120W Prism', exact: true }).check()
   await page.screenshot({ path: info.outputPath('cue.png') })
-  await page.getByRole('button', { name: 'Save cue' }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved. Changed attribute cue "MH - Gobo Star"')).toBeVisible()
   const star = project(info, 'Cues', 'venue.json').attributeCues.find((c: { name: string }) => c.name === 'MH - Gobo Star')
   expect(star.settings.map((s: { fixture: string; attribute: string; value: number }) => [s.fixture, s.attribute, s.value]).sort()).toEqual([['fx-31', 'Gobo', 90], ['fx-31', 'Prism', 0], ['fx-34', 'Gobo', 90], ['fx-34', 'Prism', 0]])
 
+  await page.getByRole('button', { name: /Gobo Star/ }).click() // saving goes back to the list, as with a look
   await page.getByRole('button', { name: 'Delete cue' }).click()
   await page.getByLabel('Replace with').selectOption({ label: 'MH - No Gobo' })
   await page.screenshot({ path: info.outputPath('delete.png') })
@@ -356,6 +361,60 @@ test('positions and cues: create, edit, describe, replace and delete', async ({ 
   expect(ssd('validate')).toContain('0 errors')
   expect(ssd('describe')).toContain('Over the crowd')
   expect(ssd('export')).toContain('The previous version is in'); expect(ssd('status')).toContain('up to date')
+})
+
+test('static look: ticked lights of the same kind change together, the others and what is not changed stay', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1920, height: 1000 })
+  await page.goto('/')
+  await openCopy(page, info, 'Together')
+  await page.getByRole('link', { name: 'Static looks' }).click()
+  await page.getByRole('button', { name: 'New look', exact: true }).click()
+  const heads = page.getByRole('article', { name: /^MNP 120W/ }), panels = page.getByRole('article', { name: /^MNP 500W/ }), a = heads.nth(0), b = heads.nth(1), tick = (l: Locator) => l.getByRole('checkbox', { name: /^Select / })
+  // With nothing ticked, each light is on its own.
+  await a.getByLabel('MNP 120W Intensity').check(); await a.getByRole('spinbutton', { name: 'Level' }).fill('30')
+  await a.getByText('Other attributes').click(); await a.getByRole('checkbox', { name: 'MNP 120W Prism', exact: true }).check()
+  await expect(b.getByLabel('MNP 120W Intensity')).not.toBeChecked()
+  // Ticked, only what is changed goes to both. A ticked light of another kind is not touched.
+  await tick(a).check(); await tick(b).check(); await tick(panels.first()).check()
+  await b.getByLabel('MNP 120W Colour').check(); await b.getByRole('button', { name: 'MNP 120W colour: Blue' }).click()
+  await b.getByText('Other attributes').click(); await b.getByRole('checkbox', { name: 'MNP 120W Gobo', exact: true }).check(); await b.getByLabel('MNP 120W Gobo value').fill('86')
+  await expect(a.getByLabel('MNP 120W Gobo value')).toHaveValue('86')
+  await expect(b.getByLabel('MNP 120W Intensity')).not.toBeChecked()
+  await page.screenshot({ path: info.outputPath('together.png'), fullPage: true })
+  // Let go, and they are apart again.
+  await page.getByRole('button', { name: 'Clear selection' }).click()
+  await b.getByLabel('MNP 120W Strobe').check()
+  await expect(a.getByLabel('MNP 120W Strobe')).not.toBeChecked()
+  // The room is in the middle of the page.
+  await page.getByText('See it in the room').click(); await ready(page)
+  const box = (await page.locator('.in-room').boundingBox())!, body = (await page.locator('.view > .body').boundingBox())!
+  expect(Math.abs(box.x + box.width / 2 - (body.x + body.width / 2))).toBeLessThan(10)
+  await page.screenshot({ path: info.outputPath('room.png') })
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Actions for New look' })).toBeVisible()
+  const saved = Object.fromEntries(project(info, 'Together', 'static-looks/new-look.json').fixtures.map(({ fixture, ...f }: { fixture: string }) => [fixture, f]))
+  expect(Object.keys(saved).sort()).toEqual(['fx-31', 'fx-34'])
+  expect(saved['fx-31']).toMatchObject({ intensity: 30, attributes: { Prism: 0, Gobo: 86 } }); expect(saved['fx-31'].strobe).toBeUndefined()
+  expect(saved['fx-34']).toMatchObject({ strobe: 50, attributes: { Gobo: 86 } }); expect(saved['fx-34'].intensity).toBeUndefined()
+  expect(saved['fx-31'].colour).toBe(saved['fx-34'].colour)
+})
+
+test('attribute cue: opens in an editor like a look, guards unsaved edits, and keeps the values of other venues', async ({ page }, info) => {
+  await page.goto('/')
+  await openCopy(page, info, 'Venues', tourFiles())
+  const cue = () => project(info, 'Venues', 'venue.json').attributeCues.find((c: { name: string }) => c.name === 'Laser').settings
+  const before = cue()
+  await page.getByRole('link', { name: 'Attribute cues' }).click()
+  await page.getByRole('button', { name: /^Laser/ }).click()
+  await page.getByRole('article', { name: /^Spot/ }).getByRole('checkbox').first().check()
+  await page.getByText('See it in the room').click(); await ready(page)
+  await page.screenshot({ path: info.outputPath('cue-room.png') })
+  await page.getByRole('link', { name: 'Static looks' }).click()
+  await expect(page.getByRole('dialog', { name: 'Leave without saving?' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Attribute cues' })).toBeVisible()
+  expect(cue()).toHaveLength(before.length + 1); expect(cue()).toEqual(expect.arrayContaining(before))
 })
 
 test('timeline: a clicked position or cue opens the panel of its own screen, beside unsaved work on the loop', async ({ page }, info) => {
