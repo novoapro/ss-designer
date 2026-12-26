@@ -58,15 +58,15 @@ export function planButtons(dir: string, venue: string, want: ButtonColours, las
   try {
     const first = readButtons(raw.first), rest = readButtons(raw.rest), venues = raw.looks ? readVenueButtons(raw.looks) : []
     const changed = new Set<string>()
-    const put = (list: Button[], name: string, set: { colour: string } | { flag: number }, of = '') => {
+    const put = (list: Button[], name: string, set: { colour: string; alpha: undefined } | { flag: number }, of = '') => {
       const b = list.find((x) => x.name === name), next = { name, colour: NONE, flag: 0, ...b, ...set }
-      if (next.colour === (b?.colour ?? NONE) && next.flag === (b?.flag ?? 0)) return
+      if (next.colour === (b?.colour ?? NONE) && next.flag === (b?.flag ?? 0) && next.alpha === b?.alpha) return
       if (b) Object.assign(b, next)
       else { list.push(next); list.sort((a, c) => (a.name < c.name ? -1 : 1)) }
       changed.add(`${of} ${name}`)
     }
     for (const [k, value] of todo) {
-      const [kind, n, other] = k.split(' '), key = `{${other ?? venue}}`, at = Number(n), pad = at % BANK, set = kind === 'mode' ? { flag: value === 'toggle' ? 1 : 0 } : { colour: value }
+      const [kind, n, other] = k.split(' '), key = `{${other ?? venue}}`, at = Number(n), pad = at % BANK, set = kind === 'mode' ? { flag: value === 'toggle' ? 1 : 0 } : { colour: value, alpha: undefined }
       if (kind === 'loop') pad < PADS ? put(first, `${LOOP}${Math.floor(at / BANK) * PADS + pad}`, set) : put(rest, `${LOOP}${at}`, set)
       else {
         let mine = venues.find((v) => v.venue === key)

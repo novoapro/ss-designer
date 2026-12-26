@@ -36,6 +36,21 @@ it('reads back what it writes, and refuses anything else', () => {
   expect(() => readButtons(bytes.slice(0, -1))).toThrow(/button colours/)
   expect(() => readButtons(Uint8Array.from([...bytes, 0]))).toThrow(/button colours/)
 })
+it('keeps a see-through button as it is, and still sets the others', () => {
+  // SoundSwitch wrote this one with an opacity of 106.
+  const s = setup(), repeat: Button = { name: 'SoundSwitch.Controls.RepeatAutoLoop', colour: '#FFFFFF', alpha: 106, flag: 1 }
+  writeFileSync(s.at('first'), writeButtons(sorted([...readButtons(s.bytes('first')), repeat])))
+  const plan = planButtons(s.dir, VENUE, { 'look 0': '#FF0000' })
+  expect(plan).toMatchObject({ changed: 1 })
+  expect(plan.problem).toBeUndefined()
+  paintButtons(s.dir, plan, join(s.dir, 'backup'))
+  expect(readButtons(s.bytes('first'))).toContainEqual(repeat)
+  expect(s.looks()[1]!.buttons[0]!.colour).toBe('#FF0000')
+  // A colour chosen here is always opaque.
+  writeFileSync(s.at('first'), writeButtons([{ ...grey(LOOP + 0), colour: '#FF0000', alpha: 106 }]))
+  paintButtons(s.dir, planButtons(s.dir, VENUE, { 'loop 0': '#FF0000' }), join(s.dir, 'backup'))
+  expect(readButtons(s.bytes('first'))).toEqual([{ name: LOOP + 0, colour: '#FF0000', flag: 0 }])
+})
 it('goes by the place in the bank, not the slot, and by the slot of a look', () => {
   const nine = Array.from({ length: 9 }, (_, i) => `b${i}`)
   const p = project([['a'], nine], [loop('a', 77, '#ff0000'), ...nine.map((id, i) => loop(id, i + 1, i === 1 ? '#00FF00' : i === 8 ? '#0000FF' : undefined))], [look('l', 4, '#FFFFFF'), look('m', 50, '#FF00FF')])

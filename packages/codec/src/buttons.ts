@@ -4,7 +4,7 @@ import { FormatError } from './io.ts'
  * The colour ("MIDI Output Color") and mode of each button on screen and on a MIDI controller. SoundSwitch keeps them in the project's
  * `recordable` folder, by the name of the control. Worked out from its files and from how it reads them.
  */
-export interface Button { name: string; colour: string; /** 1 in toggle mode: a press switches it on and the next one off. 0 in press mode: on only while held. */ flag: number }
+export interface Button { name: string; colour: string; /** How opaque the colour is, 0 to 254. Not there when it is fully opaque, as nearly all are. */ alpha?: number | undefined; /** 1 in toggle mode: a press switches it on and the next one off. 0 in press mode: on only while held. */ flag: number }
 /** The first 8 pads of each autoloop bank and the first 32 looks; the other pads; the looks of each venue. */
 export const BUTTON_FILES = { first: 'f87a4dfc2a52298e7e4f71fa8a89395a.dat', rest: 'fd852d1031114df1c6fcd630a41553d3.dat', looks: 'dd197e2a91e9ae3c0ca97cbf13efe9b9.dat' } as const
 
@@ -27,9 +27,8 @@ class Reader {
   }
   buttons(): Button[] {
     return this.map(() => {
-      const name = this.text(), b = this.byte(), g = this.byte(), r = this.byte()
-      this.k([255])
-      return { name, colour: `#${hex(r)}${hex(g)}${hex(b)}`, flag: this.byte() }
+      const name = this.text(), b = this.byte(), g = this.byte(), r = this.byte(), alpha = this.byte()
+      return { name, colour: `#${hex(r)}${hex(g)}${hex(b)}`, ...(alpha === 255 ? {} : { alpha }), flag: this.byte() }
     })
   }
 }
@@ -43,7 +42,7 @@ function whole<T>(d: Uint8Array, read: (r: Reader) => T): T {
 }
 const text = (s: string) => [...TEXT, ...[...s].map((c) => c.charCodeAt(0)), 0]
 const map = <T>(items: T[], each: (x: T) => number[]) => [...MAP, ...Array.from({ length: 8 }, (_, i) => Math.floor(items.length / 2 ** (8 * i)) % 256), ...items.flatMap(each)]
-const buttons = (list: Button[]) => map(list, (b) => [...text(b.name), ...[5, 3, 1].map((i) => parseInt(b.colour.slice(i, i + 2), 16)), 255, b.flag])
+const buttons = (list: Button[]) => map(list, (b) => [...text(b.name), ...[5, 3, 1].map((i) => parseInt(b.colour.slice(i, i + 2), 16)), b.alpha ?? 255, b.flag])
 
 export const readButtons = (d: Uint8Array): Button[] => whole(d, (r) => r.buttons())
 export const writeButtons = (list: Button[]): Uint8Array => Uint8Array.from([...HEAD, ...buttons(list), ...TAIL])
