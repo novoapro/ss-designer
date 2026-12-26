@@ -1,7 +1,8 @@
 import { same } from './convert.ts'
 import { modelKey } from './fixture-type.ts'
-import { PARTS, said, type Extra } from './extra.ts'
+import { PARTS, type Extra } from './extra.ts'
 import { takesColour, targetsOf, venueOf, venuesOf } from './rig.ts'
+import { colourSeam, levelSeam } from './seam.ts'
 import { BEATS_PER_BAR, LOOP_BARS, LOOPS_PER_BANK, LOOP_SLOTS, type Autoloop, type Fixture, type Project, type StaticLook, type VenueInfo } from './schema.ts'
 
 export interface Issue { level: 'error' | 'warning'; file: string; path: string; message: string; allowed?: string[] }
@@ -159,13 +160,12 @@ function validateLoop(l: Autoloop, p: Project, report: Report) {
   const m = l.main
   points('main.intensity', m.intensity); blocks('main.colour', m.colour); blocks('main.strobe', m.strobe)
   points('main.positions', m.positions); blocks('main.movements', m.movements); points('main.cues', m.cues)
-  const first = m.intensity?.[0], last = m.intensity?.at(-1)
-  if (first && last && Math.abs(first.percent - last.percent) > 50) warn('main.intensity', `ends at ${last.percent}% but starts at ${first.percent}%, so the loop will jump when it repeats`)
-  const ends = (c: NonNullable<typeof m.colour>[number]) => [said(c.start, c.startExtra), said(c.end, c.endExtra)], asks = (list: typeof m.colour) => (list ?? []).flatMap((c) => [c.startExtra, c.endExtra])
+  const seam = levelSeam(l)
+  if (seam) warn('main.intensity', `ends at ${seam.end}% but starts at ${seam.start}%, a jump the loop makes nowhere else, so it looks like a fault when it repeats. Lead to ${seam.start}% over the last bar${seam.start > seam.end ? ', or cut to dark in the last bar if the start is meant as a hit' : ''}`)
+  const asks = (list: typeof m.colour) => (list ?? []).flatMap((c) => [c.startExtra, c.endExtra])
   const nowhere = missing(p.venue.fixtures, asks(m.colour))
   if (nowhere) warn('main.colour', `no light here has ${nowhere}, so that does nothing`)
-  if (m.colour?.length && ends(m.colour[0]!)[0] !== ends(m.colour.at(-1)!)[1] && m.colour.at(-1)!.to >= l.lengthBeats && ends(m.colour.at(-1)!)[0] !== ends(m.colour.at(-1)!)[1])
-    warn('main.colour', 'the last fade does not end on the first colour, so the colour will jump when the loop repeats')
+  if (colourSeam(l)) warn('main.colour', 'the last fade does not end on the first colour, so the colour will jump when the loop repeats')
 
   m.strobe?.forEach((s, i) => {
     if (s.to - s.from > LONG_STROBE) warn(`main.strobe[${i}]`, `strobes for ${s.to - s.from} beats without a break`)

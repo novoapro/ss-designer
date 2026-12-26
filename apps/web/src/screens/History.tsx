@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type ApiError, type ChangeSet, type Difference, type ExportPreview, type Issue, type Loaded, type SoundSwitchStatus } from '../api'
 import { Dialog } from '../dialog'
-import { ago, Issues, Page } from '../ui'
+import { ago, Issues, Page, type Save } from '../ui'
 
 /** An agent can change a hundred things at once; the first few say what it was about. */
 const FEW = 8
@@ -55,7 +55,7 @@ function CopyDialog({ id, revision, live, close, made }: { id: string; revision:
 /** What the user already agreed to is kept, so two questions in a row never ask the first one again. */
 type Allow = { running?: boolean }
 type Ask = { code: string; message: string; allow: Allow }
-export function Export({ id, loaded, reload, bringIn }: { id: string; loaded: Loaded; reload: () => Promise<unknown>; bringIn: () => void }) {
+export function Export({ id, loaded, save: change, reload, bringIn }: { id: string; loaded: Loaded; save: Save; reload: () => Promise<unknown>; bringIn: () => void }) {
   const [preview, setPreview] = useState<ExportPreview>(), [error, setError] = useState<{ message: string; issues: Issue[] }>()
   const [live, setLive] = useState<SoundSwitchStatus | null>(), [ask, setAsk] = useState<Ask>(), [done, setDone] = useState(''), [busy, setBusy] = useState(false), [copying, setCopying] = useState(false)
   useEffect(() => {
@@ -82,7 +82,7 @@ export function Export({ id, loaded, reload, bringIn }: { id: string; loaded: Lo
         {busy && <p role="status">Working...</p>}
         {live && !done && !ask && !busy && <p className={`banner ${live.changed || live.unsaved || live.repair || preview.cleaned.length ? '' : 'ok'}`}>{live.changed ? 'This project was changed in SoundSwitch since you opened it or last exported. ' : live.repair ? 'The files in SoundSwitch were written by an older version of this app, and SoundSwitch may ignore their movements. Export again to put that right.' : live.unsaved ? 'You have changes that are not in SoundSwitch yet.' : preview.cleaned.length ? 'SoundSwitch has everything you made here. Exporting would clean up the leftovers listed below.' : 'SoundSwitch has everything you made here.'}{live.changed && <button onClick={bringIn}>Import the changes</button>}</p>}
         <p className="muted">Checked: the translated project was read back and matches.</p>
-        <Issues issues={loaded.issues} />
+        <Issues issues={loaded.issues} about={{ project: loaded.project, save: change }} />
         {live && <><h2>What exporting does</h2><ol><li>Copies the current SoundSwitch files to <code>ss-designer/backups</code>.</li><li>Writes the loops, looks, positions, cues and banks, without anything that no longer works, and the button colours chosen here. Tracks, videos and settings are not touched.</li><li>Keeps everything you see here, with its history.</li></ol><p className="muted">Quit SoundSwitch before exporting, then open the project again.</p></>}
           {live === null && <p className="banner error">This folder is not inside a SoundSwitch project, so there is nothing to export to.</p>}</section>
         <section className="card"><h2>What is cleaned up</h2>{preview.cleaned.length ? <><p className="muted">Leftovers of fixtures, positions, cues and venues that are not in this project. To keep an empty look, give it a fixture first.</p><ul>{summary(preview.cleaned).map((t) => <li key={t}>{t}</li>)}</ul><details><summary>Show every item</summary><ul className="links">{preview.cleaned.map((c) => <li key={c.item}><b>{c.item}</b>: {c.removed.join('; ')}</li>)}</ul></details></> : <p>Nothing. The project is clean.</p>}</section></div>}

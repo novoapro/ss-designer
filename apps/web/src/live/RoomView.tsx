@@ -13,12 +13,14 @@ export const OPTIONS: Options = { flash: false, haze: 0.4, daylight: 0.1, crowd:
 export interface Moved { x?: number; y?: number; z?: number }
 interface Props {
   project: Pick<Project, 'venue' | 'context'>; room: Room; source: Source; options?: Partial<Options>; view?: ViewName; label?: string; children?: ReactNode
+  /** Told when this browser cannot draw the room. */
+  onFail?: () => void
   /** Given when things can be chosen and moved. */
   edit?: { chosen: Picked | undefined; choose: (p: Picked | undefined) => void; placeOf: (p: Picked) => { x: number; y: number; z: number } | undefined; move: (p: Picked, to: Moved) => void }
 }
 
 /** The room in 3D. The part that draws is only loaded when a screen needs it. */
-export default function RoomView({ project, room, source, options, view = 'front', label = 'The room in 3D', children, edit }: Props) {
+export default function RoomView({ project, room, source, options, view = 'front', label = 'The room in 3D', children, edit, onFail }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null), engine = useRef<RoomEngine>(undefined), now = useRef({ source, options, edit, project, room, view }), [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   now.current = { source, options, edit, project, room, view }
   useEffect(() => {
@@ -42,6 +44,8 @@ export default function RoomView({ project, room, source, options, view = 'front
     }, () => { if (here) setState('failed') })
     return () => { here = false; cancelAnimationFrame(frame); ro?.disconnect(); made?.dispose(); engine.current = undefined }
   }, [])
+  const failed = useRef(onFail); failed.current = onFail
+  useEffect(() => { if (state === 'failed') failed.current?.() }, [state])
   useEffect(() => source.subscribe(() => engine.current?.touch()), [source])
   useEffect(() => { engine.current?.build(project, room) }, [project, room])
   useEffect(() => { engine.current?.look(view) }, [view])

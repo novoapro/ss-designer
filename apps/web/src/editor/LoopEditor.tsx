@@ -13,6 +13,7 @@ import { Inspector, Library, SpanPanel } from './Panel'
 import { Playhead, useBpm, usePlaying } from './playhead'
 import { RandomDialog } from './Random'
 import { Stage } from './Stage'
+import { useHiddenLights } from '../hidden'
 import { Timeline } from './Timeline'
 
 const SNAPS: [number, string][] = [[4, '1 bar'], [1, '1 beat'], [0.5, '1/2 beat'], [0.25, '1/4 beat'], [0, 'Off']]
@@ -28,13 +29,12 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
   const [view] = useState(() => { const key = `${location.hash.split('/')[0]}/${loop.id}`, v = views.get(key) ?? { snap: 1, zoom: 1, beat: 0, scroll: { left: 0, top: 0 }, toggled: {}, things: new Set<string>() }; views.set(key, v); return v })
   const [snap, setSnap] = useState(view.snap), [zoom, setZoom] = useState(view.zoom)
   const [json, setJson] = useState<string>(), [issues, setIssues] = useState<Issue[]>([]), [note, setNote] = useState('')
-  const [grow, setGrow] = useState<number>(), [about, setAbout] = useState(false), [random, setRandom] = useState(false), [deep, setDeep] = useState(() => !!localStorage.getItem('ssd-deep'))
+  const [grow, setGrow] = useState<number>(), [about, setAbout] = useState(false), [random, setRandom] = useState(false), [deep, setDeep] = useState(() => !localStorage.getItem('ssd-cards'))
   const [playhead] = useState(() => { const p = new Playhead(); p.length = loop.lengthBeats; p.beat = view.beat; return p })
   const playing = usePlaying(playhead), bpm = useBpm(playhead)
   const clipboard = useRef<Item[]>([])
-  // Which lights have their tracks on the screen. It is about the view, for every loop of the project, and never part of a loop.
-  const [hideKey] = useState(() => `ssd-hidden-${location.hash.slice(1).split('/')[0]}`)
-  const [hidden, setHidden] = useState(() => { try { return new Set<string>(JSON.parse(localStorage.getItem(hideKey) ?? '[]')) } catch { return new Set<string>() } })
+  // Which lights have their tracks on the screen, and are lit in the preview.
+  const [hidden, setHidden, hideKey] = useHiddenLights()
   // The same for kinds of events.
   const awayKey = hideKey.replace('ssd-hidden-', 'ssd-hidden-kinds-')
   const [away, setAway] = useState(() => { try { return new Set<Kind>((JSON.parse(localStorage.getItem(awayKey) ?? '[]') as Kind[]).filter((k) => (KINDS as readonly Kind[]).includes(k))) } catch { return new Set<Kind>() } })
@@ -69,7 +69,7 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
   /** Choosing lights in one venue leaves the choice made in another. What goes off the screen is no longer selected, so no key can change it unseen. */
   const filter = ({ lights: next, kinds, things: single }: Hidden) => {
     const here = new Set(project.venue.fixtures.map((f) => f.id)), all = new Set([...[...hidden].filter((id) => !here.has(id)), ...next]), left = new Set(['main', ...shownIn(tree, all)]), gone = onlyFor(project, all)
-    setHidden(all); setAway(new Set(kinds)); setThings(single); view.things = single; localStorage.setItem(hideKey, JSON.stringify([...all])); localStorage.setItem(awayKey, JSON.stringify([...kinds]))
+    setHidden(all); setAway(new Set(kinds)); setThings(single); view.things = single; localStorage.setItem(awayKey, JSON.stringify([...kinds]))
     setSelected((now) => new Set(items.filter((i) => now.has(i.id) && left.has(i.owner) && !gone.has(usedBy(i) ?? '') && !kinds.has(filterOf(i.kind)) && !single.has(itemKey(i))).map((i) => i.id)))
   }
   /** Selects every place where something from the library is used, as clicking them all in the timeline would; the same again lets go. */
@@ -235,10 +235,10 @@ export function LoopEditor({ project, whole, save, loop, onBack }: ScreenProps &
       }} />}
       {grow && <Dialog title={`Make the loop ${grow / 4} bars long`} onCancel={() => setGrow(undefined)} actions={<><button onClick={() => resize(grow, false)}>Leave them empty</button><button className="primary" onClick={() => resize(grow, true)}>Repeat the first {length / 4} bars</button></>}><p>What should fill bars {length / 4 + 1} to {grow / 4}?</p></Dialog>}
       {json !== undefined ? <section className="json"><textarea aria-label="Loop JSON" spellCheck={false} value={json} onChange={(e) => setJson(e.target.value)} /><div className="row"><button className="primary" onClick={useJson}>Use this JSON</button><button onClick={() => { setJson(undefined); setIssues([]) }}>Cancel</button></div></section> : <>
-        <Stage project={project} loop={current} playhead={playhead} tree={tree} deep={deep} />
+        <Stage project={project} loop={current} playhead={playhead} tree={tree} hidden={hidden} deep={deep} onFail={() => { setDeep(false); setNote('This browser cannot show the 3D view, so the lights are shown as cards.') }} />
         <div className="above">
           <Filter project={project} tree={tree} items={items.filter((i) => tracks.has(i.owner))} chosen={chosen} hidden={{ lights: hidden, kinds: away, things }} onChange={filter} />
-          <button aria-pressed={deep} title="Show the loop in your room, in 3D" onClick={() => { setDeep(!deep); localStorage.setItem('ssd-deep', deep ? '' : '1') }}><Icon name="live" />3D</button>
+          <button aria-pressed={deep} title={deep ? 'Show the lights as cards instead' : 'Show the loop in your room, in 3D'} onClick={() => { setDeep(!deep); localStorage.setItem('ssd-cards', deep ? '1' : '') }}><Icon name="live" />3D</button>
           <button title="Fill bars with random colours, intensity or strobes" onClick={() => { playhead.stop(); setRandom(true) }}><Icon name="dice" />Random</button>
         </div>
         <div className="workspace">

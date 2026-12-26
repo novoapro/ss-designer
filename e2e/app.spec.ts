@@ -7,7 +7,10 @@ import { ssdIn as ssdAt } from '../testkit/ssd.ts'
 
 const ROOT = join(import.meta.dirname, '..'), BASE = process.env.SSD_E2E!
 const errors: string[] = []
-test.beforeEach(({ page }) => { errors.length = 0; page.on('pageerror', (e) => errors.push(e.message)); page.on('dialog', (d) => { if (d.type() !== 'beforeunload') errors.push(`browser popup: ${d.message()}`); void d.accept() }) })
+test.beforeEach(async ({ page }, info) => {
+  // The loop editor starts in 3D. Drawing that everywhere would only slow the tests, so those that are not about it start with cards.
+  if (!info.title.includes('3D')) await page.addInitScript(() => { if (localStorage.getItem('ssd-cards') === null) localStorage.setItem('ssd-cards', '1') })
+  errors.length = 0; page.on('pageerror', (e) => errors.push(e.message)); page.on('dialog', (d) => { if (d.type() !== 'beforeunload') errors.push(`browser popup: ${d.message()}`); void d.accept() }) })
 test.afterEach(() => expect(errors).toEqual([]))
 
 async function openCopy(page: Page, info: TestInfo, name: string, files = showFiles()) {
@@ -72,7 +75,7 @@ test('open, agent change, edit, export and open again', async ({ page }, info) =
   await page.getByRole('link', { name: 'Static looks' }).click()
   await shot('looks')
   await page.getByRole('button', { name: 'New look', exact: true }).click()
-  await page.getByRole('button', { name: 'All 2 MNP 120W' }).click()
+  await page.getByRole('button', { name: 'All 2 MNP 120W', exact: true }).click()
   await page.getByRole('checkbox', { name: 'Colour', exact: true }).check()
   await page.getByRole('button', { name: 'Light colour: Blue' }).click()
   await shot('look')
@@ -341,7 +344,7 @@ test('positions and cues: create, edit, describe, replace and delete', async ({ 
   await page.getByRole('button', { name: /Gobo Star/ }).click()
   await page.getByLabel('AI Context', { exact: true }).fill('Stars on the ceiling')
   // The kind of light the cue sets something on is chosen from the start, and only what no track of a loop can do is there.
-  await expect(page.getByRole('button', { name: 'All 2 MNP 120W' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'All 2 MNP 120W', exact: true })).toHaveAttribute('aria-pressed', 'true')
   for (const name of ['Intensity', 'Colour', 'Strobe', 'Position']) await expect(page.getByRole('checkbox', { name, exact: true })).toHaveCount(0)
   await page.getByLabel('Gobo value').fill('90')
   await page.getByRole('checkbox', { name: 'Prism', exact: true }).check()
@@ -363,12 +366,34 @@ test('positions and cues: create, edit, describe, replace and delete', async ({ 
   expect(ssd('export')).toContain('The previous version is in'); expect(ssd('status')).toContain('up to date')
 })
 
+test('export: a warning opens what it is about, and an ending that does not lead back is fixed there', async ({ page }, info) => {
+  await page.goto('/')
+  const ssd = ssdIn(await openCopy(page, info, 'Seam')), f = info.outputPath('seam.json'), one = CALIBRATION.autoloops[0]!
+  const loops = ['Rise', 'Climb'].map((name) => ({ ...one, id: name.toLowerCase(), name, main: { ...one.main, intensity: [{ beat: 0, percent: 10 }, { beat: 64, percent: 100 }] } }))
+  writeFileSync(f, JSON.stringify({ ...CALIBRATION, autoloops: loops }))
+  ssd('begin', 'builds'); ssd('apply', f)
+  await page.getByRole('button', { name: 'Load the new version' }).click()
+  await page.getByRole('link', { name: 'Export to SoundSwitch' }).click()
+  const warning = (name: string) => page.locator('.body .issues li').filter({ hasText: `Warning in ${name}` }).filter({ hasText: 'ends at 100% but starts at 10%' })
+  await expect(warning('Rise')).toHaveCount(1); await expect(page.getByRole('button', { name: 'Fix all 2' })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('warnings.png') })
+  await warning('Rise').getByRole('link', { name: 'Open loop Rise' }).click()
+  await expect(page.locator('.timeline')).toBeVisible()
+  await page.goBack()
+  await warning('Rise').getByRole('button', { name: 'Fix Rise' }).click()
+  await expect(warning('Rise')).toHaveCount(0); await expect(warning('Climb')).toHaveCount(1)
+  expect(project(info, 'Seam', 'autoloops/rise.json').main.intensity.slice(-2)).toEqual([{ beat: 60, percent: 94.38 }, { beat: 64, percent: 10 }])
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.getByRole('button', { name: 'Fix all 2' }).click()
+  await expect(warning('Climb')).toHaveCount(0); await expect(warning('Rise')).toHaveCount(0)
+})
+
 test('static look: a kind of light is changed as one, or each light by itself, and the room shows it', async ({ page }, info) => {
   await page.goto('/')
   await openCopy(page, info, 'Together')
   await page.getByRole('link', { name: 'Static looks' }).click()
   await page.getByRole('button', { name: 'New look', exact: true }).click(); await ready(page)
-  const both = page.getByRole('button', { name: 'All 2 MNP 120W' }), light = (dmx: string) => page.getByRole('button', { name: `MNP 120W, DMX ${dmx}` }), set = page.getByRole('region', { name: 'What they do' }), tick = (name: string) => set.getByRole('checkbox', { name, exact: true })
+  const both = page.getByRole('button', { name: 'All 2 MNP 120W', exact: true }), light = (dmx: string) => page.getByRole('button', { name: `MNP 120W, DMX ${dmx}`, exact: true }), set = page.getByRole('region', { name: 'What they do' }), tick = (name: string) => set.getByRole('checkbox', { name, exact: true })
   const lit = async () => Number(await page.locator('.room-view canvas').getAttribute('data-lit'))
   // One light by itself. Without a colour of its own it still shows in the room, with a plain beam.
   await light('37-48').click()
@@ -389,7 +414,7 @@ test('static look: a kind of light is changed as one, or each light by itself, a
   await expect(set.getByLabel('Gobo value')).toHaveValue('86'); await expect(tick('Prism')).not.toBeChecked()
   await tick('Intensity').check(); await set.getByLabel('Level', { exact: true }).fill('30')
   // Another kind is chosen instead, never with it.
-  await page.getByRole('button', { name: 'All 2 MNP 500W' }).click({ modifiers: ['Shift'] })
+  await page.getByRole('button', { name: 'All 2 MNP 500W', exact: true }).click({ modifiers: ['Shift'] })
   await expect(both).toHaveAttribute('aria-pressed', 'false'); await expect(tick('Gobo')).toHaveCount(0)
   // Real flashes are asked for first.
   await page.getByRole('button', { name: 'Strobe', exact: true }).click()
@@ -1848,16 +1873,43 @@ test('a model is described by its shape and channels, for the pictures and for a
 test('the loop editor and static looks show the room in 3D', async ({ page }, info) => {
   await page.goto('/')
   await openCopy(page, info, 'Deep')
-  await page.locator('[data-loop] .loop').first().click()
-  await page.getByRole('button', { name: '3D', exact: true }).click(); await ready(page)
+  await page.locator('[data-loop] .loop').first().click(); await ready(page) // without asking for it
   await expect.poll(async () => Number(await page.locator('.room-view canvas').getAttribute('data-lit'))).toBeGreaterThan(0)
   await page.screenshot({ path: info.outputPath('deep.png') })
   await page.getByRole('button', { name: '3D', exact: true }).click()
   await expect(page.locator('.stage .lamp')).toHaveCount(7)
+  await page.getByRole('button', { name: '3D', exact: true }).click(); await ready(page)
   await page.getByRole('link', { name: 'Static looks' }).click()
   await page.locator('[data-look="look-002"] button.plain').first().click()
   await ready(page)
   await page.screenshot({ path: info.outputPath('look.png') })
+})
+
+test('a hidden light is dark in every preview, in 3D and as cards, and only on the screen', async ({ page }, info) => {
+  await page.goto('/')
+  await openCopy(page, info, 'Dark')
+  const canvas = page.locator('.room-view canvas'), lit = async () => Number(await canvas.getAttribute('data-lit')), lights = page.getByRole('button', { name: 'Lights to show' })
+  await page.locator('[data-loop] .loop').first().click(); await ready(page)
+  await expect.poll(lit).toBeGreaterThan(0)
+  await lights.click(); await page.getByRole('button', { name: 'Hide all lights' }).click(); await page.keyboard.press('Escape')
+  await expect.poll(lit).toBe(0)
+  await page.getByRole('button', { name: '3D', exact: true }).click()
+  await expect(page.locator('.stage .lamp small', { hasText: /^hidden$/ })).toHaveCount(7)
+  // The same choice in the editor of a look, where the eye brings a light back.
+  await page.getByRole('link', { name: 'Static looks' }).click()
+  await page.locator('[data-look="look-002"] button.plain').first().click(); await ready(page)
+  await expect(page.getByText('7 lights are hidden')).toBeVisible()
+  expect(await lit()).toBe(0)
+  await page.screenshot({ path: info.outputPath('hidden-look.png') })
+  await page.getByRole('button', { name: 'Show all 2 MNP 500W' }).click()
+  await expect.poll(lit).toBeGreaterThan(0)
+  await expect(page.getByText('Not saved')).toHaveCount(0) // hiding is no edit
+  // And back in the loop editor.
+  await page.getByRole('link', { name: 'Autoloops' }).click()
+  await page.locator('[data-loop] .loop').first().click()
+  await expect(lights).toHaveText('Lights: 2 of 7')
+  await page.getByRole('button', { name: 'Show everything' }).click()
+  await expect(page.locator('.stage .lamp small', { hasText: /^hidden$/ })).toHaveCount(0)
 })
 
 test('live show: lights go on a T-stand, in an order, and move with it', async ({ page }, info) => {

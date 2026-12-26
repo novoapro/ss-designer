@@ -143,7 +143,12 @@ Recipes with exact beats are in [references/sync.md](references/sync.md). The ru
 - **Travel first, then move. Never both at once.** A movement shape must not run while the heads change position. End the movement on or before the beat of the new position, let the heads arrive, then start the next movement: 1 beat later at the earliest, 2 after a wide swing. This holds at beat 0 too. Beats in sync.md.
 - **Movement needs a reason.** Heads take about a beat to travel, so either show the swing as part of the phrase or hide it: 0% on the last beat before the change, new position there, back up on the line. Fast movement, fast colour and fast pulses together cancel out: one fast, the others slow.
 - **Effects belong to a moment.** A gobo reads when the beam is slow or still. Prism turns one beam into many: open it at the peak. Set both back afterwards.
-- **Close the circle.** The last beat leads into beat 0: matching colour and level, or a deliberate hit. Set every attribute you use at beat 0, or it stays on from the previous pass.
+- **Close the circle.** The last beat leads into beat 0. Compare the last point of `main.intensity` with the first; more than 50 points apart needs one of these, or the loop looks broken every time it repeats:
+  - **Lead back** (calm loops, builds, anything that fades): over the last bar, go to the level of beat 0. A build from 10 to 100% that ends on 100 must come down to 10 again, or be a loop that starts high.
+  - **A hit**: the loop already makes the same step on its own beats, such as a pulse of 100 falling to 25%. Then beat 0 is simply the next one.
+  - **A blink**: cut to 0% (two points on one beat) in the last bar, and hit on beat 0. A slow fade to dark followed by full light is not a blink.
+
+  The last colour fade ends on the colour of beat 0. Set every attribute you use at beat 0, or it stays on from the previous pass.
 
 ## Write the score
 
@@ -304,7 +309,7 @@ Ask: **would the user want to let go of the button?**
 5. **Contrast**: which bar is the peak, and what is lower, slower, narrower or darker just before it?
 6. **Held back**: does each saved thing appear first at the peak?
 7. **Rest**: does every group go dark for a phrase somewhere? Read it from the tally, not from memory. Is one dark or identical to its twin throughout without a reason?
-8. **Seam**: does the last bar lead into the first? Is any effect left on?
+8. **Seam**: does the last bar lead into the first, in level and colour? `./ssd validate` must not say that this loop "ends at" one level "but starts at" another, or that its last fade ends on another colour. Fix it in the loop; never leave it for the user. Is any effect left on?
 9. **Safety**: flashes per second in the room, smoke off, beams out of eyes, the user's AI Context followed.
 
 10. **Heads**: does every movement end before a new position, and start only after the heads arrive? `MUST FIX` in the tally names each one that does not.

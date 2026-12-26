@@ -5,6 +5,7 @@ import { ask } from './dialog'
 import { strip } from './editor/model'
 import { Palette } from './palette'
 import { groupsOf } from '../../../packages/model/src/rig.ts'
+import { closeSeam, colourSeam, levelSeam } from '../../../packages/model/src/seam.ts'
 
 const ICONS = {
   live: 'M12 3l8 4.500v9L12 21l-8-4.500v-9zM12 12l8-4.500M12 12v9M12 12L4 7.500',
@@ -13,6 +14,7 @@ const ICONS = {
   positions: 'M12 3v4M12 17v4M3 12h4M17 12h4M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6',
   changes: 'M3 12a9 9 0 1 0 3-6.700L3 8M3 3v5h5M12 7v5l3 2', export: 'M12 15V3M7 8l5-5 5 5M4 15v5h16v-5', back: 'M15 5l-7 7 7 7', play: 'M7 4l13 8-13 8z', stop: 'M6 6h12v12H6z', undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',
   dice: 'M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8.500 8.500h.01M15.500 8.500h.01M12 12h.01M8.500 15.500h.01M15.500 15.500h.01', edit: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', plus: 'M12 5v14M5 12h14', minus: 'M5 12h14', more: 'M12 5h.01M12 12h.01M12 19h.01', close: 'M6 6l12 12M18 6L6 18', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', folder: 'M3 6h6l2 2h10v11H3z', chevron: 'M9 6l6 6-6 6', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', code: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
+  eye: 'M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12zM12 9.200a2.800 2.800 0 1 0 0 5.600 2.800 2.800 0 0 0 0-5.600', 'eye-off': 'M4 4l16 16M9.500 5.900A9 9 0 0 1 12 5.500c6 0 9.500 6.500 9.500 6.500a17 17 0 0 1-2.700 3.400M6.300 7.700A16 16 0 0 0 2.500 12S6 18.500 12 18.500a9 9 0 0 0 4-.900',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16.500 16.500L21 21', check: 'M5 12.500l4.500 4.500L19 7.500', warn: 'M12 4l9 16H3zM12 10v4M12 17h.01', spark: 'M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3',
 } as const
 export type IconName = keyof typeof ICONS
@@ -28,11 +30,36 @@ export function InGroup({ project: { venue, context }, id }: { project: Project;
 }
 export const dmxRange = (f: Fixture) => (f.dmx.channels > 1 ? `${f.dmx.start}-${f.dmx.start + f.dmx.channels - 1}` : `${f.dmx.start}`)
 
-export function Issues({ issues }: { issues: Issue[] }) {
+/** What an issue is about, and the screen where it can be changed. */
+function placeOf(p: Project, i: Issue): { name: string; to: string; open: string } | undefined {
+  const [folder, file] = i.file.split('/'), id = file?.replace(/\.json$/, ''), [, list, n] = /^(positions|attributeCues)\[(\d+)\]/.exec(i.path) ?? []
+  if (folder === 'autoloops') { const l = p.autoloops.find((x) => x.id === id); return l && { name: l.name, to: `autoloops/${l.id}`, open: 'Open loop' } }
+  if (folder === 'static-looks') { const l = p.staticLooks.find((x) => x.id === id); return l && { name: l.name, to: `looks/${l.id}`, open: 'Open look' } }
+  if (i.file === 'venue.json' && list) { const x = p.venue[list as 'positions' | 'attributeCues'][Number(n)]; return x && { name: x.name, to: `${list === 'positions' ? 'positions' : 'cues'}/${x.id}`, open: list === 'positions' ? 'Open position' : 'Open cue' } }
+  return i.file === 'venue.json' || i.file === 'context.json' ? { name: 'Venue', to: 'venue', open: 'Open venue' } : undefined
+}
+/** The loop put right, for what this app can put right by itself: an end that does not lead into the start. */
+function repairOf(p: Project, i: Issue): { what: 'intensity' | 'colour'; id: string; says: string } | undefined {
+  const l = p.autoloops.find((x) => i.file === `autoloops/${x.id}.json`), seam = l && i.path === 'main.intensity' ? levelSeam(l) : undefined
+  if (l && seam) return { what: 'intensity', id: l.id, says: `Fades from the level it has then to ${seam.start}% over the last bar, in place of what is there` }
+  return l && i.path === 'main.colour' && i.message.startsWith('the last fade') && colourSeam(l) ? { what: 'colour', id: l.id, says: 'Makes the last fade end on the first colour' } : undefined
+}
+
+/** With `about`, the whole project, every issue leads to what it is about, and what can be put right here has a button for that. */
+export function Issues({ issues, about }: { issues: Issue[]; about?: { project: Project; save: Save } }) {
   if (!issues.length) return null
-  return <ul className="issues">{issues.map((i, n) => (
-    <li key={n} className={i.level}><b>{i.level === 'error' ? 'Error' : 'Warning'}</b> {i.message}<small>{i.file} {i.path}</small>{i.allowed && <small>Allowed: {i.allowed.join(', ')}</small>}</li>
-  ))}</ul>
+  const all = about ? issues.flatMap((i) => repairOf(about.project, i) ?? []) : []
+  const fix = (list: typeof all) => void about!.save((now) => {
+    const loops = new Map<string, Autoloop>()
+    for (const r of list) { const l = loops.get(r.id) ?? now.autoloops.find((x) => x.id === r.id); if (l) loops.set(r.id, closeSeam(l, r.what)) }
+    return { autoloops: [...loops.values()] }
+  })
+  return <>{all.length > 1 && <div className="row between issues-head"><span className="muted">{all.length} of these can be fixed here. Undo brings the old version back.</span><button onClick={() => fix(all)}>Fix all {all.length}</button></div>}
+    <ul className="issues">{issues.map((i, n) => {
+      const place = about && placeOf(about.project, i), repair = about && repairOf(about.project, i)
+      return <li key={n} className={i.level}><b>{i.level === 'error' ? 'Error' : 'Warning'}{place && ` in ${place.name}`}</b> {i.message}{!place && <small>{i.file} {i.path}</small>}{i.allowed && <small>Allowed: {i.allowed.join(', ')}</small>}
+        {place && <span className="row">{repair && <button title={repair.says} aria-label={`Fix ${place.name}`} onClick={() => fix([repair])}>Fix {repair.what === 'intensity' ? 'the ending' : 'the last colour'}</button>}<a className="button" aria-label={`${place.open} ${place.name}`} href={`${location.hash.split('/')[0]}/${place.to}`}>{place.open}</a></span>}</li>
+    })}</ul></>
 }
 
 /** Text that turns into an input; Enter or leaving the field saves, Escape cancels. */

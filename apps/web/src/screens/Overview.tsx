@@ -105,7 +105,7 @@ export function Overview({ id: projectId, project, whole, save, loaded }: Screen
         {f.wheelColours && <div className="field"><span>Colour wheel</span><span className="row wrap">{f.wheelColours.map((w) => <i key={w.name} className="swatch" style={{ background: w.colour }} title={w.name} />)}</span></div>}
         <details><summary>{f.attributes.length} other channel{f.attributes.length === 1 ? '' : 's'}</summary><ul className="links">{f.attributes.map((a) => <li key={a.name}><code>{f.dmx.start + a.channel - 1}</code> {a.name}</li>)}</ul></details>
       </section>}>
-      <Issues issues={loaded.issues} />
+      <Issues issues={loaded.issues} about={{ project: loaded.project, save }} />
       <section ref={strip.ref} style={{ '--card': `${strip.card}px` } as CSSProperties} className={`stage venue-strip ${strip.size}`} aria-label="Fixtures" onDragOver={hover} onDrop={(e) => { e.preventDefault(); if (drag && spot !== undefined) place(drag, spot); setDrag(undefined); setSpot(undefined) }}>{fixtures.map((x, i) => (
         <Lamp key={x.id} data-flip={x.id} fixture={x} context={context} glow={sample(x)} group={<InGroup project={project} id={x.id} />} text={strip.size === 'tiny' ? dmxRange(x) : `DMX ${dmxRange(x)}`} title={context.fixtures[x.id]?.location ?? 'Drag to reorder'} role="button" tabIndex={0} aria-pressed={x.id === chosen} aria-label={`${fixtureLabel(x, context)}, DMX ${dmxRange(x)}`} draggable
           className={`${drag === x.id ? 'dragging' : ''} ${spot === i ? 'before' : ''} ${spot === fixtures.length && i === fixtures.length - 1 ? 'after' : ''}`}

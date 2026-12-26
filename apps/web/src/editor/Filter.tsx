@@ -30,7 +30,7 @@ const Quick = ({ what, all, none, others }: { what: string; all: () => void; non
 /** A menu to tick several things in: it stays open until you click elsewhere. */
 const List = ({ children, ...menu }: { label: string; text?: string; disabled?: boolean; title?: string; children: ReactNode }) => <Menu icon="chevron" {...menu}><div onClick={(e) => e.stopPropagation()}>{children}</div></Menu>
 
-/** The one place that says what the timeline shows. It is only about the view: the loop, and what plays, stay as they are. */
+/** The one place that says what the timeline shows. It is only about the screen: hidden lights are dark in the preview too, but the loop stays as it is. */
 export function Filter({ project, tree, items, chosen, hidden, onChange }: Props) {
   const { lights, kinds, things } = hidden, lamps = project.venue.fixtures, off = lamps.filter((f) => lights.has(f.id)).length
   const set = (part: Partial<Hidden>) => onChange({ ...hidden, ...part })
@@ -89,10 +89,10 @@ export function Filter({ project, tree, items, chosen, hidden, onChange }: Props
       {lamps.length > 0 && <div className={`filter-lights ${off ? 'some' : ''}`}><List label="Lights to show" text={off ? `Lights: ${lamps.length - off} of ${lamps.length}` : 'Lights: all'}>
         <div className="filter-head"><b>Lights</b><Quick what="lights" all={() => set({ lights: new Set() })} none={() => onlyLights([])} others={() => onlyLights(lamps.map((f) => f.id).filter((id) => lights.has(id)))} /></div>
         {tree.map((b) => row(b, 0))}
-        <small>Positions and cues that are only for hidden lights are hidden too.</small>
+        <small>Hidden lights are dark in the preview, also of static looks and cues. The loop itself does not change.</small>
       </List></div>}
       {chosen.length > 0 && <button className="plain link" title="Hide everything that is not like the selected events" onMouseDown={still} onClick={onlyChosen}>Only what is selected</button>}
-      {some && <button className="plain link" title="What is hidden still plays" onMouseDown={still} onClick={() => onChange({ lights: new Set(), kinds: new Set(), things: new Set() })}>Show everything</button>}
+      {some && <button className="plain link" title="What is hidden is still in the loop" onMouseDown={still} onClick={() => onChange({ lights: new Set(), kinds: new Set(), things: new Set() })}>Show everything</button>}
     </div>
   )
 }

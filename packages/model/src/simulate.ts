@@ -19,6 +19,8 @@ export interface Signal {
   values: Record<string, number>
 }
 export const DARK: Signal = { colour: undefined, level: 0, strobe: 0, aim: undefined, position: undefined, values: {} }
+/** What a light that is hidden on the screen shows: nothing, with its head where it would be. */
+export const blackout = (s: Signal): Signal => ({ ...DARK, aim: s.aim })
 
 type Step = { beat: number; attribute: string; value: number }
 const steps = new WeakMap<Autoloop, { cues: unknown; by: Map<string, Step[]> }>()
