@@ -10,7 +10,7 @@
   "scripts": {
     "build": "node build.mjs",
     "pack": "npm run build && electron-builder --config electron-builder.config.mjs --dir",
-    "dist": "npm run build && electron-builder --config electron-builder.config.mjs",
+    "dist": "npm run build && electron-builder --config electron-builder.config.mjs --publish never",
     "test": "playwright test"
   },
   "devDependencies": {

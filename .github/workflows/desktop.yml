@@ -1,6 +1,6 @@
 name: Desktop app
 on:
-  push: { branches: [main] }
+  push: { branches: [main], tags: ['v*'] }
   pull_request:
   workflow_dispatch:
 permissions: { contents: read }
@@ -11,6 +11,7 @@ jobs:
       matrix: { os: [windows-latest, macos-latest] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env: { SSD_VERSION: "${{ github.ref_type == 'tag' && github.ref_name || '' }}" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -23,3 +24,27 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v7
         with: { name: 'desktop-tests-${{ matrix.os }}', path: test-results/desktop, retention-days: 7 }
+
+  # A tag such as v1.2.0 becomes a release with the installers, once both systems passed their tests.
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write }
+    env: { GH_TOKEN: '${{ github.token }}', GH_REPO: '${{ github.repository }}', TAG: '${{ github.ref_name }}' }
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { pattern: 'SS-Designer-*', path: installers, merge-multiple: true }
+      - run: |
+          cat > notes.md <<'END'
+          | Your computer | Download |
+          |---|---|
+          | Mac with an Apple chip (M1 or newer) | the file ending in `mac-arm64.dmg` |
+          | Mac with an Intel processor | the file ending in `mac-x64.dmg` |
+          | Windows 10 or 11 (experimental) | the file ending in `win-x64.exe` |
+
+          The app is not signed yet, so your computer stops it the first time. **Mac:** drag it to Applications, open it once, then go to System Settings > Privacy & Security and press **Open Anyway**. **Windows:** press **More info**, then **Run anyway**.
+          END
+          case "$TAG" in *-*) trial=--prerelease ;; *) trial= ;; esac
+          gh release create "$TAG" installers/* --verify-tag --title "SS Designer ${TAG#v}" --notes-file notes.md --generate-notes $trial

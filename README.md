@@ -267,13 +267,18 @@ This changes only the pictures and what an agent is told, and with it the new po
 
 ## Desktop app
 
-The same app in a window of its own, for a Mac and for Windows (experimental). Who uses it needs no Node.js, Git or Terminal: open the `.dmg` and drag SS Designer to Applications, or run the `.exe` on Windows. To make it from this folder:
+The same app in a window of its own, for a Mac and for Windows (experimental). Who uses it needs no Node.js, Git or Terminal: download it from [Releases](https://github.com/novoapro/ss-designer/releases), then open the `.dmg` and drag SS Designer to Applications, or run the `.exe` on Windows. To make it from this folder:
 
     npm install
     npm run desktop:dist   # the installers for this computer, in apps/desktop/release
     npm run desktop        # only the app itself, faster, to try it
 
-On GitHub, the **Desktop app** workflow makes both and keeps them with each run for 14 days.
+On GitHub, the **Desktop app** workflow makes both and keeps them with each run for 14 days. To publish a version, tag it on `main`; the tag sets the version of the app:
+
+    git tag v0.1.0
+    git push origin v0.1.0
+
+When the desktop tests pass on both systems, the installers appear under [Releases](https://github.com/novoapro/ss-designer/releases). A tag like `v0.2.0-beta.1` is marked as a trial version.
 
 - **It is not signed**, so a downloaded copy is stopped the first time. On a Mac, open **System Settings > Privacy & Security** and press **Open Anyway**; on Windows press **More info**, then **Run anyway**. With a certificate in `CSC_LINK` and `CSC_KEY_PASSWORD` the installers are signed; for a Mac, Apple also has to notarize them.
 - **Its list of opened projects is its own**, in `~/Library/Application Support/SS Designer/data`, on Windows `%APPDATA%\SS Designer\data`. Projects you opened with `npm start` are not in it: open them once more. Their work is in the project and comes along.
